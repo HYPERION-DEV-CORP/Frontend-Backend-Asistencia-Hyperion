@@ -84,6 +84,31 @@ export default function DigitalSignaturePage() {
     }
   };
 
+  const handleOpenPaystubPdf = (paystub: Paystub) => {
+    const rawUrl = paystub.fileUrl;
+    if (!rawUrl) return;
+
+    if (rawUrl.startsWith('data:application/pdf;base64,')) {
+      try {
+        const base64Data = rawUrl.split('base64,')[1].replace(/[\r\n\t ]/g, '');
+        const byteCharacters = atob(base64Data);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: 'application/pdf' });
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      } catch (err) {
+        console.error('Error decodificando PDF de boleta:', err);
+        alert('No se pudo abrir el archivo PDF de la boleta.');
+      }
+    } else {
+      window.open(rawUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const formatPeriod = (year: number, month: number) =>
     `${String(month).padStart(2, '0')}/${year}`;
 
@@ -264,14 +289,13 @@ export default function DigitalSignaturePage() {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <a
-                        href={p.fileUrl || '#'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-slate-300 hover:text-[#00BFA5] font-bold underline inline-flex items-center gap-1"
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPaystubPdf(p)}
+                        className="text-slate-300 hover:text-[#00BFA5] font-bold underline inline-flex items-center gap-1 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" /> PDF Boleta
-                      </a>
+                      </button>
                     </td>
                   </tr>
                 ))
