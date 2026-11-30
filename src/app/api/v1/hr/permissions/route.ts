@@ -6,30 +6,45 @@ import { CamercloudService } from '@/lib/camercloud';
 import { assertPeriodIsOpen } from '@/lib/payroll-period';
 import { AttendanceStatus, AttendanceType } from '@prisma/client';
 
-// Helper para generar las fechas calendario afectadas (excluyendo el día final si termina antes o justo al inicio de jornada 09:00)
+// Helper para generar las fechas laborables afectadas (excluyendo domingos y el día final si termina <= inicio de jornada)
 function getDatesInRange(start: Date, end: Date, workStartHour = 9, workStartMin = 0): Date[] {
   const dates: Date[] = [];
-  const current = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
-  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+
+  // Convertir límites a fecha calendario Perú (UTC-5) para evitar desfase nocturno
+  const peruStart = new Date(start.getTime() - 5 * 60 * 60 * 1000);
+  const peruEnd = new Date(end.getTime() - 5 * 60 * 60 * 1000);
+
+  const current = new Date(
+    Date.UTC(peruStart.getUTCFullYear(), peruStart.getUTCMonth(), peruStart.getUTCDate())
+  );
+  const last = new Date(
+    Date.UTC(peruEnd.getUTCFullYear(), peruEnd.getUTCMonth(), peruEnd.getUTCDate())
+  );
+
+  const isSameDay = current.getTime() === last.getTime();
 
   while (current <= last) {
     const isLastDay = current.getTime() === last.getTime();
-    const isSameDay = start.toDateString() === end.toDateString();
+    const dayOfWeek = current.getUTCDay(); // 0 = Domingo, 6 = Sábado
 
+    // Verificar si en el último día el permiso termina antes o justo al inicio de la jornada
     if (!isSameDay && isLastDay) {
-      // Verificar en hora local Perú (UTC-5) si termina antes o justo a la hora de ingreso
-      const peruEnd = new Date(end.getTime() - 5 * 60 * 60 * 1000);
       const endMinutesOfDay = peruEnd.getUTCHours() * 60 + peruEnd.getUTCMinutes();
       const shiftStartMinutes = workStartHour * 60 + workStartMin;
 
       if (endMinutesOfDay <= shiftStartMinutes) {
-        break; // Termina antes o al iniciar el turno de ese último día: no afecta ese día
+        break;
       }
     }
 
-    dates.push(new Date(current));
+    // Excluir domingos (día de descanso semanal obligatorio)
+    if (dayOfWeek !== 0) {
+      dates.push(new Date(current));
+    }
+
     current.setUTCDate(current.getUTCDate() + 1);
   }
+
   return dates;
 }
 
@@ -202,7 +217,13 @@ export async function PUT(req: NextRequest) {
 
       // Si fue APROBADO, impactar automáticamente los días en AttendanceRecord
       if (status === 'APPROVED') {
-        const affectedDates = getDatesInRange(permission.startDate, permission.endDate);
+        const [wH, wM] = (permission.user.workStartTime || '09:00').split(':').map(Number);
+        const affectedDates = getDatesInRange(
+          permission.startDate,
+          permission.endDate,
+          isNaN(wH) ? 9 : wH,
+          isNaN(wM) ? 0 : wM
+        );
         const goceTag = isPaidPermit ? 'CON GOCE' : 'SIN GOCE';
         const obsNote = `Papeleta Aprobada [${permission.type} - ${goceTag}]: ${permission.reason}`;
 
