@@ -12,6 +12,7 @@ import {
   FileText,
   Printer,
   X,
+  FileSignature,
 } from 'lucide-react';
 
 interface PayrollItem {
@@ -98,6 +99,8 @@ export default function PayrollPage() {
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [sheetLoading, setSheetLoading] = useState(false);
   const [sheetData, setSheetData] = useState<AttendanceSheetData | null>(null);
+
+  const [emittingPaystubs, setEmittingPaystubs] = useState(false);
 
   const fetchPayroll = async (periodId?: string) => {
     setLoading(true);
@@ -240,6 +243,47 @@ export default function PayrollPage() {
     window.open(`/api/v1/reports/payroll-excel${query}`, '_blank');
   };
 
+  const handleEmitPaystubs = async () => {
+  if (payroll.length === 0) return;
+  const periodLabel = activePeriod ? activePeriod.name : 'Periodo Actual';
+  if (
+    !confirm(
+      `¿Emitir y firmar digitalmente las boletas de pago de ${payroll.length} trabajadores para "${periodLabel}"?`
+    )
+  ) {
+    return;
+  }
+
+  setEmittingPaystubs(true);
+  try {
+    const storedUser = localStorage.getItem('user');
+    const adminId = storedUser ? JSON.parse(storedUser).id : null;
+
+    const res = await fetch('/api/v1/hr/paystubs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        period: periodLabel,
+        cutoffRange,
+        payroll,
+        adminId,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      alert(
+        `Se emitieron y firmaron digitalmente ${data.emittedCount} boletas. Ya puedes revisarlas en "Firma Digital de Boletas".`
+      );
+    } else {
+      alert(data.error || 'No se pudieron emitir las boletas');
+    }
+  } catch {
+    alert('Error de conexión al emitir las boletas');
+  } finally {
+    setEmittingPaystubs(false);
+  }
+};
+
   return (
     <div className="space-y-6">
       {/* ENCABEZADO CORPORATIVO */}
@@ -268,6 +312,14 @@ export default function PayrollPage() {
             <Download className="w-4 h-4" />
             Exportar Excel PLAME (.xlsx)
           </button>
+          <button
+              onClick={handleEmitPaystubs}
+              disabled={emittingPaystubs || payroll.length === 0}
+              className="flex items-center gap-2 bg-[#005F87] hover:bg-[#004b6b] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-md border border-[#00BFA5]/40 transition"
+            >
+              <FileSignature className="w-4 h-4 text-[#00BFA5]" />
+              {emittingPaystubs ? 'Firmando Boletas...' : 'Emitir y Firmar Boletas'}
+            </button>
         </div>
       </div>
 
