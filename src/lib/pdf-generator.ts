@@ -138,16 +138,16 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
   const border = rgb(0.75, 0.78, 0.82);
   const bgHeader = rgb(0.93, 0.96, 0.98);
 
-  // Cargar logo de la empresa desde public/logo-hyperion.png
+  // Cargar logo de la empresa desde public/Logo_Transparente.png
   let embeddedLogo: any = null;
   try {
-    const logoPath = path.join(process.cwd(), 'public', 'logo-hyperion.png');
+    const logoPath = path.join(process.cwd(), 'public', 'Logo_Transparente.png');
     if (fs.existsSync(logoPath)) {
       const logoBytes = fs.readFileSync(logoPath);
       embeddedLogo = await pdfDoc.embedPng(logoBytes);
     }
   } catch (e) {
-    console.error('No se pudo cargar logo-hyperion.png:', e);
+    console.error('No se pudo cargar Logo_Transparente.png:', e);
   }
 
   // Cargar firma digital del trabajador si existe
