@@ -1,4 +1,6 @@
 // src/lib/pdf-generator.ts
+import fs from 'fs';
+import path from 'path';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 
 interface PermissionData {
@@ -130,11 +132,25 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
   const primary = rgb(0.0, 0.37, 0.53);
+  const teal = rgb(0.0, 0.75, 0.65);
   const dark = rgb(0.1, 0.12, 0.15);
   const muted = rgb(0.4, 0.43, 0.48);
   const border = rgb(0.75, 0.78, 0.82);
   const bgHeader = rgb(0.93, 0.96, 0.98);
 
+  // Cargar logo de la empresa desde public/logo-hyperion.png
+  let embeddedLogo: any = null;
+  try {
+    const logoPath = path.join(process.cwd(), 'public', 'logo-hyperion.png');
+    if (fs.existsSync(logoPath)) {
+      const logoBytes = fs.readFileSync(logoPath);
+      embeddedLogo = await pdfDoc.embedPng(logoBytes);
+    }
+  } catch (e) {
+    console.error('No se pudo cargar logo-hyperion.png:', e);
+  }
+
+  // Cargar firma digital del trabajador si existe
   let embeddedSig: any = null;
   if (data.employeeSignatureBase64 && data.employeeSignatureBase64.includes('base64,')) {
     try {
@@ -149,51 +165,68 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
 
   const drawCopy = (offsetX: number, copyLabel: string) => {
     const w = 385;
-    let y = 560;
+    let y = 558;
 
-    // 1. Encabezado Empresa y Título
-    page.drawText('HYPERION', { x: offsetX, y, size: 13, font: fontBold, color: primary });
-    page.drawText('DIGITAL SECURITY S.A.C.', {
-      x: offsetX,
-      y: y - 9,
-      size: 6.5,
+    // 1. Encabezado con Logo + Marca + Título + Etiqueta Copia
+    let textStartX = offsetX;
+    if (embeddedLogo) {
+      page.drawImage(embeddedLogo, {
+        x: offsetX,
+        y: y - 13,
+        width: 22,
+        height: 24,
+      });
+      textStartX = offsetX + 27;
+    }
+
+    page.drawText('HYPERION', {
+      x: textStartX,
+      y: y + 1,
+      size: 11,
       font: fontBold,
-      color: muted,
+      color: primary,
+    });
+    page.drawText('DIGITAL SECURITY S.A.C.', {
+      x: textStartX,
+      y: y - 7,
+      size: 5.5,
+      font: fontBold,
+      color: teal,
     });
 
     page.drawText('BOLETA DE PAGO DE REMUNERACIONES', {
-      x: offsetX + 115,
-      y,
-      size: 9.5,
+      x: offsetX + 122,
+      y: y + 1,
+      size: 8.8,
       font: fontBold,
       color: dark,
     });
     page.drawText(`D.S. N° 001-98-TR  |  PERIODO: ${data.period}`, {
-      x: offsetX + 135,
-      y: y - 10,
-      size: 7,
+      x: offsetX + 132,
+      y: y - 8,
+      size: 6.5,
       font,
       color: muted,
     });
     page.drawText(copyLabel, {
-      x: offsetX + w - 58,
-      y,
-      size: 6.5,
+      x: offsetX + w - 56,
+      y: y + 2,
+      size: 6.2,
       font: fontBold,
       color: primary,
     });
 
-    y -= 21;
+    y -= 23;
     page.drawText(`RUC ${data.ruc} - ${data.companyName.toUpperCase()}`, {
       x: offsetX,
       y,
-      size: 7.2,
+      size: 7,
       font: fontBold,
       color: dark,
     });
 
     // 2. Cuadro de Datos del Trabajador
-    y -= 8;
+    y -= 7;
     const boxTop = y;
     const rowH = 22;
     page.drawRectangle({
@@ -219,22 +252,22 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
 
     // Fila 1: DNI | Apellidos y Nombres | Cargo
     page.drawText('DNI / Código', { x: offsetX + 4, y: boxTop - 8, size: 6, font: fontBold, color: muted });
-    page.drawText(data.dni, { x: offsetX + 4, y: boxTop - 18, size: 7.5, font: fontBold, color: dark });
+    page.drawText(data.dni, { x: offsetX + 4, y: boxTop - 18, size: 7.4, font: fontBold, color: dark });
 
-    page.drawText('Apellidos y Nombres', { x: offsetX + 68, y: boxTop - 8, size: 6, font: fontBold, color: muted });
-    page.drawText(data.fullName.toUpperCase().slice(0, 32), {
-      x: offsetX + 68,
+    page.drawText('Apellidos y Nombres', { x: offsetX + 64, y: boxTop - 8, size: 6, font: fontBold, color: muted });
+    page.drawText(data.fullName.toUpperCase().slice(0, 30), {
+      x: offsetX + 64,
       y: boxTop - 18,
-      size: 7.5,
+      size: 7.3,
       font: fontBold,
       color: dark,
     });
 
-    page.drawText('Cargo / Puesto', { x: offsetX + 255, y: boxTop - 8, size: 6, font: fontBold, color: muted });
-    page.drawText((data.jobTitle || 'Colaborador').slice(0, 22), {
-      x: offsetX + 255,
+    page.drawText('Cargo / Puesto', { x: offsetX + 242, y: boxTop - 8, size: 6, font: fontBold, color: muted });
+    page.drawText((data.jobTitle || 'Colaborador').slice(0, 26), {
+      x: offsetX + 242,
       y: boxTop - 18,
-      size: 7.2,
+      size: 6.9,
       font,
       color: dark,
     });
@@ -293,18 +326,18 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
       borderColor: border,
       borderWidth: 0.7,
     });
-    page.drawText('INGRESOS TRABAJADOR', { x: offsetX + 8, y: y - 11, size: 6.3, font: fontBold, color: primary });
+    page.drawText('INGRESOS TRABAJADOR', { x: offsetX + 10, y: y - 11, size: 6.1, font: fontBold, color: primary });
     page.drawText('DESCUENTOS TRABAJADOR', {
-      x: offsetX + colW + 6,
+      x: offsetX + colW + 4,
       y: y - 11,
-      size: 6.3,
+      size: 6.0,
       font: fontBold,
       color: primary,
     });
     page.drawText('APORTES EMPLEADOR', {
       x: offsetX + colW * 2 + 12,
       y: y - 11,
-      size: 6.3,
+      size: 6.1,
       font: fontBold,
       color: primary,
     });
@@ -333,8 +366,8 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
     let iy = y - 30;
     const drawLineItem = (colIdx: number, label: string, val: string, rowY: number) => {
       const cx = offsetX + colW * colIdx;
-      page.drawText(label, { x: cx + 5, y: rowY, size: 6.7, font, color: dark });
-      page.drawText(val, { x: cx + colW - 44, y: rowY, size: 6.7, font: fontBold, color: dark });
+      page.drawText(label, { x: cx + 5, y: rowY, size: 6.6, font, color: dark });
+      page.drawText(val, { x: cx + colW - 44, y: rowY, size: 6.6, font: fontBold, color: dark });
     };
 
     drawLineItem(0, `Básico (${data.computableDays}d)`, fmt(data.earnedBaseSalary), iy);
@@ -361,8 +394,10 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
     const essalud = Math.round(data.grossSalary * 0.09 * 100) / 100;
     drawLineItem(2, 'EsSalud (9.00%)', fmt(essalud), y - 30);
 
-    // 4. Fila de Totales
+    // 4. Fila de Totales (Suma visual exacta de ingresos)
     const totY = y - 16 - bodyH - 18;
+    const totalIncome =
+      Math.round((data.earnedBaseSalary + data.overtime25Pay + data.overtime35Pay) * 100) / 100;
     const totalDiscounts =
       Math.round((data.pensionDiscount + data.lateDiscount + data.unpaidLeaveDiscount) * 100) / 100;
 
@@ -375,24 +410,24 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
       borderColor: border,
       borderWidth: 0.7,
     });
-    page.drawText(`TOTAL ING: ${fmt(data.grossSalary)}`, {
+    page.drawText(`TOTAL ING: ${fmt(totalIncome)}`, {
       x: offsetX + 5,
       y: totY + 6,
-      size: 6.5,
+      size: 6.4,
       font: fontBold,
       color: dark,
     });
     page.drawText(`TOTAL DESC: ${fmt(totalDiscounts)}`, {
       x: offsetX + colW + 5,
       y: totY + 6,
-      size: 6.5,
+      size: 6.4,
       font: fontBold,
       color: dark,
     });
     page.drawText(`TOTAL APORT: ${fmt(essalud)}`, {
       x: offsetX + colW * 2 + 5,
       y: totY + 6,
-      size: 6.5,
+      size: 6.4,
       font: fontBold,
       color: dark,
     });
@@ -402,7 +437,7 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
     page.drawRectangle({
       x: offsetX,
       y: netY,
-      width: 210,
+      width: 215,
       height: 18,
       borderColor: primary,
       borderWidth: 0.9,
@@ -410,7 +445,7 @@ export async function generatePaystubPdfBase64(data: PaystubPdfData): Promise<st
     page.drawText(`NETO A PAGAR (Ingresos - Descuentos):  ${fmt(data.netSalary)}`, {
       x: offsetX + 8,
       y: netY + 6,
-      size: 7.3,
+      size: 7.2,
       font: fontBold,
       color: primary,
     });
