@@ -14,13 +14,13 @@ interface AttendanceRecord {
   type: string;
   lateMinutes: number;
 
-  // Horas Extras Ley NÂ° 28999
+  // Horas Extras Ley N° 28999
   overtimeMinutes: number;
   overtime25Minutes: number;
   overtime35Minutes: number;
   isOvertimeApproved: boolean;
 
-  // Transparencia Laboral D.S. NÂ° 004-2006-TR
+  // Transparencia Laboral D.S. N° 004-2006-TR
   isModifiedByHR: boolean;
   hrModificationReason: string | null;
   documentUrl?: string | null;
@@ -97,7 +97,7 @@ export default function HRDashboard() {
   const [filterMode, setFilterMode] = useState<'ALL' | 'PENDING_OT'>('ALL');
   const [loading, setLoading] = useState(true);
 
-  // Estados para el Modal de EdiciÃ³n Manual de RRHH
+  // Estados para el Modal de Edición Manual de RRHH
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
   const [editCheckIn, setEditCheckIn] = useState('');
@@ -110,7 +110,7 @@ export default function HRDashboard() {
   const [documentUrl, setDocumentUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Estados para Modal RÃ¡pido de Feriado / ObservaciÃ³n (fechas sin marcaciÃ³n)
+  // Estados para Modal Rápido de Feriado / Observación (fechas sin marcación)
   const [showHolidayModal, setShowHolidayModal] = useState(false);
   const [holidayForm, setHolidayForm] = useState({
     userId: 'ALL',
@@ -120,7 +120,7 @@ export default function HRDashboard() {
   });
   const [holidaySubmitting, setHolidaySubmitting] = useState(false);
 
-  // Estados para SincronizaciÃ³n / ImportaciÃ³n BiomÃ©trica
+  // Estados para Sincronización / Importación Biométrica
   const [showBioModal, setShowBioModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [bioMode, setBioMode] = useState<'DIRECT_SYNC' | 'FILE_UPLOAD'>('DIRECT_SYNC');
@@ -135,7 +135,7 @@ export default function HRDashboard() {
   const [syncJobs, setSyncJobs] = useState<BiometricSyncJob[]>([]);
   const [syncRequesting, setSyncRequesting] = useState(false);
 
-  // Estado para AuditorÃ­a Manual de Faltas
+  // Estado para Auditoría Manual de Faltas
   const [auditingAbsences, setAuditingAbsences] = useState(false);
 
   const loadData = async (runSilentAbsenceCheck = false, isBackgroundRefresh = false) => {
@@ -195,7 +195,7 @@ export default function HRDashboard() {
   useEffect(() => {
     loadData(false, false);
 
-    // Actualizar automÃ¡ticamente cada 10 segundos si la pestaÃ±a estÃ¡ activa y no hay modales abiertos
+    // Actualizar automáticamente cada 10 segundos si la pestaña está activa y no hay modales abiertos
     const interval = setInterval(() => {
       if (
         document.visibilityState === 'visible' &&
@@ -208,7 +208,7 @@ export default function HRDashboard() {
       }
     }, 10000);
 
-    // Refrescar inmediatamente cuando el usuario vuelve a la pestaÃ±a del navegador
+    // Refrescar inmediatamente cuando el usuario vuelve a la pestaña del navegador
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         loadData(false, true);
@@ -275,7 +275,7 @@ export default function HRDashboard() {
     return matchesUser && matchesMonth && matchesOt;
   });
 
-  // Solicitar extracciÃ³n directa al agente biomÃ©trico sin abrir AttendanceTracker
+  // Solicitar extracción directa al agente biométrico sin abrir AttendanceTracker
   const handleDirectBiometricSync = async (e: React.FormEvent) => {
     e.preventDefault();
     if (bioFilterType === 'RANGE' && bioStartMonth && bioEndMonth && bioStartMonth > bioEndMonth) {
@@ -302,16 +302,16 @@ export default function HRDashboard() {
       if (res.ok) {
         await loadSyncJobs();
       } else {
-        alert('No se pudo encolar la sincronizaciÃ³n biomÃ©trica.');
+        alert('No se pudo encolar la sincronización biométrica.');
       }
     } catch {
-      alert('Error de conexiÃ³n con el servidor.');
+      alert('Error de conexión con el servidor.');
     } finally {
       setSyncRequesting(false);
     }
   };
 
-  // Procesar subida del archivo biomÃ©trico ALOG_001.txt
+  // Procesar subida del archivo biométrico ALOG_001.txt
   const handleBiometricUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bioFile) return;
@@ -348,27 +348,27 @@ export default function HRDashboard() {
 
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || 'Error al importar el archivo biomÃ©trico.');
+        alert(data.error || 'Error al importar el archivo biométrico.');
         return;
       }
 
       setUnmappedBioUsers(data.unmappedUsers || []);
       setBioSummary(
-        `SincronizaciÃ³n completada: ${data.importedDays} dÃ­as nuevos, ${data.mergedDays} fusionados/actualizados, ${data.unchangedDays} sin cambios.`
+        `Sincronización completada: ${data.importedDays} días nuevos, ${data.mergedDays} fusionados/actualizados, ${data.unchangedDays} sin cambios.`
       );
       await loadData(false);
     } catch {
-      alert('Error de conexiÃ³n al procesar el archivo biomÃ©trico.');
+      alert('Error de conexión al procesar el archivo biométrico.');
     } finally {
       setBioUploading(false);
     }
   };
 
-  // Ejecutar detecciÃ³n manual de faltas injustificadas
+  // Ejecutar detección manual de faltas injustificadas
   const handleAuditAbsences = async () => {
     if (
       !confirm(
-        'Â¿Ejecutar la auditorÃ­a de inasistencias para los dÃ­as pasados sin marcaciÃ³n ni papeleta aprobada?'
+        '¿Ejecutar la auditoría de inasistencias para los días pasados sin marcación ni papeleta aprobada?'
       )
     ) {
       return;
@@ -387,13 +387,13 @@ export default function HRDashboard() {
 
       const data = await res.json();
       if (res.ok) {
-        alert(data.message || 'AuditorÃ­a de faltas ejecutada.');
+        alert(data.message || 'Auditoría de faltas ejecutada.');
         loadData(false);
       } else {
         alert(data.error || 'Error al auditar faltas.');
       }
     } catch {
-      alert('Error de conexiÃ³n al auditar faltas.');
+      alert('Error de conexión al auditar faltas.');
     } finally {
       setAuditingAbsences(false);
     }
@@ -406,7 +406,7 @@ export default function HRDashboard() {
     if (
       decision === 'REJECT' &&
       !confirm(
-        `Â¿Confirmas que NO PROCEDEN los +${record.overtimeMinutes} min de horas extras de ${record.user.name}? Se descartarÃ¡n del cÃ¡lculo de planilla.`
+        `¿Confirmas que NO PROCEDEN los +${record.overtimeMinutes} min de horas extras de ${record.user.name}? Se descartarán del cálculo de planilla.`
       )
     ) {
       return;
@@ -416,7 +416,7 @@ export default function HRDashboard() {
     const adminId = storedUser ? JSON.parse(storedUser).id : null;
 
     if (!adminId) {
-      alert('No se detectÃ³ la sesiÃ³n del administrador.');
+      alert('No se detectó la sesión del administrador.');
       return;
     }
 
@@ -431,10 +431,10 @@ export default function HRDashboard() {
       if (res.ok) {
         loadData(false);
       } else {
-        alert(data.error || 'Error al procesar decisiÃ³n de horas extras.');
+        alert(data.error || 'Error al procesar decisión de horas extras.');
       }
     } catch {
-      alert('Error de comunicaciÃ³n con el servidor.');
+      alert('Error de comunicación con el servidor.');
     }
   };
 
@@ -471,7 +471,7 @@ export default function HRDashboard() {
 
   const handleAbrirEdicion = (record: AttendanceRecord) => {
     if (checkIsPeriodClosed(record.date)) {
-      alert('Esta marcaciÃ³n corresponde a un periodo de planilla CERRADO y no admite modificaciones.');
+      alert('Esta marcación corresponde a un periodo de planilla CERRADO y no admite modificaciones.');
       return;
     }
 
@@ -509,7 +509,7 @@ export default function HRDashboard() {
     if (!selectedRecord) return;
 
     if (!reason.trim() || reason.trim().length < 10) {
-      alert('SUNAFIL exige un motivo justificado de al menos 10 caracteres para la modificaciÃ³n.');
+      alert('SUNAFIL exige un motivo justificado de al menos 10 caracteres para la modificación.');
       return;
     }
 
@@ -517,7 +517,7 @@ export default function HRDashboard() {
     const adminId = storedUser ? JSON.parse(storedUser).id : null;
 
     if (!adminId) {
-      alert('No se detectÃ³ la sesiÃ³n del usuario administrador.');
+      alert('No se detectó la sesión del usuario administrador.');
       return;
     }
 
@@ -542,14 +542,14 @@ export default function HRDashboard() {
       const data = await res.json();
 
       if (res.ok) {
-        alert('MarcaciÃ³n rectificada y auditada exitosamente.');
+        alert('Marcación rectificada y auditada exitosamente.');
         setShowEditModal(false);
         loadData(false);
       } else {
-        alert(data.error || data.details || 'Error actualizando la marcaciÃ³n.');
+        alert(data.error || data.details || 'Error actualizando la marcación.');
       }
     } catch {
-      alert('Error de comunicaciÃ³n con el servidor.');
+      alert('Error de comunicación con el servidor.');
     } finally {
       setSubmitting(false);
     }
@@ -560,7 +560,7 @@ export default function HRDashboard() {
     const storedUser = localStorage.getItem('user');
     const adminId = storedUser ? JSON.parse(storedUser).id : null;
     if (!adminId) {
-      alert('No se detectÃ³ la sesiÃ³n del usuario administrador.');
+      alert('No se detectó la sesión del usuario administrador.');
       return;
     }
 
@@ -580,10 +580,10 @@ export default function HRDashboard() {
         setShowHolidayModal(false);
         loadData(false);
       } else {
-        alert(data.error || 'Error al registrar feriado u observaciÃ³n.');
+        alert(data.error || 'Error al registrar feriado u observación.');
       }
     } catch {
-      alert('Error de conexiÃ³n con el servidor.');
+      alert('Error de conexión con el servidor.');
     } finally {
       setHolidaySubmitting(false);
     }
@@ -640,14 +640,14 @@ export default function HRDashboard() {
                 }}
                 className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-white shadow-md hover:bg-indigo-700 transition text-sm cursor-pointer"
               >
-                ðŸ§¬ Sincronizar BiomÃ©trico
+                🧬 Sincronizar Biométrico
               </button>
 
               <button
                 onClick={() => setShowScheduleModal(true)}
                 className="flex items-center gap-2 rounded-lg bg-slate-700 px-4 py-2.5 font-semibold text-white shadow-md hover:bg-slate-800 transition text-sm cursor-pointer"
               >
-                âš™ï¸ Franjas Horarias
+                ⚙️ Franjas Horarias
               </button>
             </>
           )}
@@ -658,7 +658,7 @@ export default function HRDashboard() {
               disabled={auditingAbsences}
               className="flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 font-semibold text-white shadow-md hover:bg-slate-900 transition text-sm cursor-pointer disabled:opacity-60"
             >
-              ðŸ•µï¸ {auditingAbsences ? 'Auditando...' : 'Auditar Faltas'}
+              🕵️ {auditingAbsences ? 'Auditando...' : 'Auditar Faltas'}
             </button>
           )}
 
@@ -674,21 +674,21 @@ export default function HRDashboard() {
             }}
             className="flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-semibold text-white shadow-md hover:bg-amber-700 transition text-sm cursor-pointer"
           >
-            ðŸŽ‰ Feriado / Obs. Tareo
+            🎉 Feriado / Obs. Tareo
           </button>
 
           <button
             onClick={downloadPdf}
             className="flex items-center gap-2 rounded-lg bg-rose-700 px-4 py-2.5 font-semibold text-white shadow-md hover:bg-rose-800 transition text-sm cursor-pointer"
           >
-            ðŸ“„ Reporte SUNAFIL (PDF)
+            📄 Reporte SUNAFIL (PDF)
           </button>
 
           <button
             onClick={downloadExcel}
             className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white shadow-md hover:bg-emerald-800 transition text-sm cursor-pointer"
           >
-            ðŸ“Š Exportar Excel (.xlsx)
+            📊 Exportar Excel (.xlsx)
           </button>
         </div>
       </header>
@@ -704,7 +704,7 @@ export default function HRDashboard() {
 
         <div className="rounded-xl bg-white p-5 shadow-sm border border-slate-200">
           <span className="text-xs font-semibold uppercase text-slate-400">
-            Tardanzas ({selectedMonth || 'HistÃ³rico'})
+            Tardanzas ({selectedMonth || 'Histórico'})
           </span>
           <p className="mt-2 text-3xl font-extrabold text-red-600">
             {monthRecords.reduce((acc, r) => acc + (r.lateMinutes > 0 ? 1 : 0), 0)}
@@ -725,7 +725,7 @@ export default function HRDashboard() {
               Horas Extras Pendientes
             </span>
             <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
-              {filterMode === 'PENDING_OT' ? 'Filtro activo' : 'Revisar â†’'}
+              {filterMode === 'PENDING_OT' ? 'Filtro activo' : 'Revisar →'}
             </span>
           </div>
           <p className="mt-2 text-3xl font-extrabold text-amber-600">{pendingOvertimeCount}</p>
@@ -741,7 +741,7 @@ export default function HRDashboard() {
         </div>
       </div>
 
-      {/* Barra de Filtro por Mes, Trabajador y PestaÃ±as de RevisiÃ³n */}
+      {/* Barra de Filtro por Mes, Trabajador y Pestañas de Revisión */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <div className="flex flex-wrap items-center gap-4">
           {/* Selector Visual de Mes */}
@@ -811,7 +811,7 @@ export default function HRDashboard() {
                 : 'text-amber-700 hover:bg-amber-100/60'
             }`}
           >
-            â³ Horas Extras Pendientes ({pendingOvertimeCount})
+            ⏳ Horas Extras Pendientes ({pendingOvertimeCount})
           </button>
         </div>
       </div>
@@ -823,13 +823,13 @@ export default function HRDashboard() {
             <tr>
               <th className="px-6 py-4">Fecha</th>
               <th className="px-6 py-4">Trabajador</th>
-              <th className="px-6 py-4">MÃ©todo / Estado</th>
+              <th className="px-6 py-4">Método / Estado</th>
               <th className="px-6 py-4">Ingreso / Salida</th>
               <th className="px-6 py-4 text-center">Refrigerio (Ini / Fin)</th>
               <th className="px-6 py-4">Tardanza</th>
               <th className="px-6 py-4">Horas Extras (25% / 35%)</th>
-              <th className="px-6 py-4">UbicaciÃ³n GPS</th>
-              <th className="px-6 py-4">Acciones / AuditorÃ­a</th>
+              <th className="px-6 py-4">Ubicación GPS</th>
+              <th className="px-6 py-4">Acciones / Auditoría</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -843,7 +843,7 @@ export default function HRDashboard() {
               <tr>
                 <td colSpan={9} className="px-6 py-8 text-center text-slate-400">
                   {filterMode === 'PENDING_OT'
-                    ? 'No hay horas extras pendientes de aprobaciÃ³n en este mes.'
+                    ? 'No hay horas extras pendientes de aprobación en este mes.'
                     : 'No hay registros encontrados para el mes o filtro seleccionado.'}
                 </td>
               </tr>
@@ -868,9 +868,9 @@ export default function HRDashboard() {
                       {isLocked && (
                         <span
                           className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700"
-                          title="Periodo cerrado para nÃ³mina"
+                          title="Periodo cerrado para nómina"
                         >
-                          ðŸ”’ Cerrado
+                          🔒 Cerrado
                         </span>
                       )}
                     </td>
@@ -887,11 +887,11 @@ export default function HRDashboard() {
                     <td className="px-6 py-4">
                       {isHoliday ? (
                         <span className="inline-block px-2.5 py-1 text-xs font-bold rounded-md bg-amber-100 text-amber-800 border border-amber-300">
-                          ðŸŽ‰ FERIADO NO LABORABLE
+                          🎉 FERIADO NO LABORABLE
                         </span>
                       ) : isAbsent ? (
                         <span className="inline-block px-2.5 py-1 text-xs font-bold rounded-md bg-rose-100 text-rose-800 border border-rose-200">
-                          âœ• FALTA INJUSTIFICADA
+                          ✕ FALTA INJUSTIFICADA
                         </span>
                       ) : (
                         <span
@@ -908,7 +908,7 @@ export default function HRDashboard() {
                       )}
                       {rec.tareoObservation && (
                         <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1">
-                          ðŸ“‹ Tareo: {rec.tareoObservation}
+                          📋 Tareo: {rec.tareoObservation}
                         </div>
                       )}
                     </td>
@@ -952,7 +952,7 @@ export default function HRDashboard() {
                           {rec.isOvertimeApproved ? (
                             <div className="flex items-center gap-2 pt-0.5 font-sans">
                               <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                âœ“ PROCEDE (Pagable)
+                                ✓ PROCEDE (Pagable)
                               </span>
                               {!isLocked && (
                                 <button
@@ -967,7 +967,7 @@ export default function HRDashboard() {
                           ) : (
                             <div className="pt-0.5 space-y-1.5 font-sans">
                               <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                                â³ Pendiente de revisiÃ³n
+                                ⏳ Pendiente de revisión
                               </span>
                               {!isLocked && (
                                 <div className="flex items-center gap-1.5">
@@ -976,14 +976,14 @@ export default function HRDashboard() {
                                     onClick={() => handleOvertimeDecision(rec, 'APPROVE')}
                                     className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-sm transition cursor-pointer"
                                   >
-                                    âœ“ Procede
+                                    ✓ Procede
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleOvertimeDecision(rec, 'REJECT')}
                                     className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-sm transition cursor-pointer"
                                   >
-                                    âœ• No procede
+                                    ✕ No procede
                                   </button>
                                 </div>
                               )}
@@ -1003,7 +1003,7 @@ export default function HRDashboard() {
                           rel="noreferrer"
                           className="text-indigo-600 hover:underline"
                         >
-                          ðŸ“ {rec.latitude.toFixed(4)}, {rec.longitude.toFixed(4)}
+                          📍 {rec.latitude.toFixed(4)}, {rec.longitude.toFixed(4)}
                         </a>
                       ) : (
                         'Sin GPS'
@@ -1017,14 +1017,14 @@ export default function HRDashboard() {
                             className="inline-flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-400 cursor-not-allowed border border-slate-200"
                             title="Periodo cerrado. Modificaciones deshabilitadas."
                           >
-                            ðŸ”’ Bloqueado
+                            🔒 Bloqueado
                           </span>
                         ) : (
                           <button
                             onClick={() => handleAbrirEdicion(rec)}
                             className="rounded bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-100 transition cursor-pointer"
                           >
-                            âœï¸ Corregir
+                            ✏️ Corregir
                           </button>
                         )}
 
@@ -1035,7 +1035,7 @@ export default function HRDashboard() {
                               rec.documentUrl ? ` | Sustento: ${rec.documentUrl}` : ''
                             }`}
                           >
-                            âœ“ Auditado por RRHH
+                            ✓ Auditado por RRHH
                           </span>
                         )}
                       </div>
@@ -1048,15 +1048,15 @@ export default function HRDashboard() {
         </table>
       </div>
 
-      {/* Modal de SincronizaciÃ³n / ImportaciÃ³n BiomÃ©trica */}
+      {/* Modal de Sincronización / Importación Biométrica */}
       {showBioModal && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 z-50">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-200">
             <h2 className="text-lg font-bold text-slate-900">
-              ðŸ§¬ SincronizaciÃ³n del Reloj BiomÃ©trico
+              🧬 Sincronización del Reloj Biométrico
             </h2>
             <p className="text-xs text-slate-500 mt-1 mb-4">
-              Extrae las marcaciones directamente desde el reloj biomÃ©trico en red o sube un archivo manual de respaldo.
+              Extrae las marcaciones directamente desde el reloj biométrico en red o sube un archivo manual de respaldo.
             </p>
 
             {/* Selector de Modo */}
@@ -1070,7 +1070,7 @@ export default function HRDashboard() {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                âš¡ Directo desde Reloj
+                ⚡ Directo desde Reloj
               </button>
               <button
                 type="button"
@@ -1081,7 +1081,7 @@ export default function HRDashboard() {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                ðŸ“„ Subir Archivo (.txt / .csv)
+                📄 Subir Archivo (.txt / .csv)
               </button>
             </div>
 
@@ -1089,29 +1089,29 @@ export default function HRDashboard() {
               <form onSubmit={handleDirectBiometricSync} className="space-y-4">
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-700">Estado del Servicio BiomÃ©trico:</span>
+                    <span className="font-bold text-slate-700">Estado del Servicio Biométrico:</span>
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
                       <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                      En lÃ­nea (Tiempo real)
+                      En línea (Tiempo real)
                     </span>
                   </div>
                   {pendingBioJob ? (
                     <p className="text-amber-700 font-semibold">
-                      â³ ExtracciÃ³n en proceso (
+                      ⏳ Extracción en proceso (
                       {pendingBioJob.filterType === 'ALL'
                         ? 'Todo el historial'
                         : pendingBioJob.filterType === 'RANGE'
                         ? `${pendingBioJob.startMonth} a ${pendingBioJob.endMonth}`
                         : pendingBioJob.startMonth}
-                      )... Se actualizarÃ¡ en segundos.
+                      )... Se actualizará en segundos.
                     </p>
                   ) : lastErrorBioJob ? (
                     <p className="text-rose-600 font-semibold">
-                      âš ï¸ Ãšltimo intento con observaciÃ³n: {lastErrorBioJob.errorMessage}
+                      ⚠️ Último intento con observación: {lastErrorBioJob.errorMessage}
                     </p>
                   ) : lastCompletedBioJob ? (
                     <p className="text-slate-600">
-                      âœ… Ãšltima extracciÃ³n:{' '}
+                      ✅ Última extracción:{' '}
                       {lastCompletedBioJob.completedAt
                         ? new Date(lastCompletedBioJob.completedAt).toLocaleString('es-PE')
                         : 'Reciente'}{' '}
@@ -1119,7 +1119,7 @@ export default function HRDashboard() {
                     </p>
                   ) : (
                     <p className="text-slate-500">
-                      Las marcaciones diarias se sincronizan automÃ¡ticamente. Usa este panel si deseas extraer un mes pasado especÃ­fico.
+                      Las marcaciones diarias se sincronizan automáticamente. Usa este panel si deseas extraer un mes pasado específico.
                     </p>
                   )}
                 </div>
@@ -1138,7 +1138,7 @@ export default function HRDashboard() {
                           : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
                       }`}
                     >
-                      Un mes especÃ­fico
+                      Un mes específico
                     </button>
                     <button
                       type="button"
@@ -1230,7 +1230,7 @@ export default function HRDashboard() {
               <form onSubmit={handleBiometricUpload} className="space-y-4">
                 <div>
                   <label className="text-xs font-bold text-slate-800 block mb-1.5">
-                    1. Seleccionar Archivo BiomÃ©trico (.txt)
+                    1. Seleccionar Archivo Biométrico (.txt)
                   </label>
                   <input
                     type="file"
@@ -1266,7 +1266,7 @@ export default function HRDashboard() {
                           : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
                       }`}
                     >
-                      Un mes especÃ­fico
+                      Un mes específico
                     </button>
                     <button
                       type="button"
@@ -1328,14 +1328,14 @@ export default function HRDashboard() {
 
                 {bioSummary && (
                   <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 font-medium">
-                    âœ… {bioSummary}
+                    ✅ {bioSummary}
                   </div>
                 )}
 
                 {unmappedBioUsers.length > 0 && (
                   <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 space-y-2.5">
                     <p className="text-xs font-bold text-amber-900">
-                      âš ï¸ CÃ³digos del reloj sin trabajador asignado ({unmappedBioUsers.length}):
+                      ⚠️ Códigos del reloj sin trabajador asignado ({unmappedBioUsers.length}):
                     </p>
                     <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
                       {unmappedBioUsers.map((u) => (
@@ -1389,20 +1389,20 @@ export default function HRDashboard() {
         </div>
       )}
 
-      {/* Modal de Franjas Horarias del Reloj BiomÃ©trico por Empresa */}
+      {/* Modal de Franjas Horarias del Reloj Biométrico por Empresa */}
       <BiometricScheduleModal
         open={showScheduleModal}
         onClose={() => setShowScheduleModal(false)}
       />
 
-      {/* Modal de CorrecciÃ³n Manual de RRHH */}
+      {/* Modal de Corrección Manual de RRHH */}
       {showEditModal && selectedRecord && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 z-50 overflow-y-auto">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 my-6">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Corregir MarcaciÃ³n de {selectedRecord.user.name}
+                  Corregir Marcación de {selectedRecord.user.name}
                 </h2>
                 <p className="text-xs text-slate-500 mb-3 font-mono">
                   Fecha: {selectedRecord.date} | {selectedRecord.user.docType || 'DNI'}:{' '}
@@ -1414,16 +1414,16 @@ export default function HRDashboard() {
                   type="button"
                   onClick={handleRellenarJornadaCompleta}
                   className="text-[11px] font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-md border border-indigo-200 transition cursor-pointer whitespace-nowrap"
-                  title="Completa las horas vacÃ­as con el horario estÃ¡ndar del dÃ­a"
+                  title="Completa las horas vacías con el horario estándar del día"
                 >
-                  Rellenar dÃ­a completo
+                  Rellenar día completo
                 </button>
               )}
             </div>
 
             <div className="mb-3 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
-              Deja vacÃ­os (<code>--:--</code>) los eventos que el trabajador aÃºn no ha marcado hoy
-              para que pueda registrarlos desde su app mÃ³vil.
+              Deja vacíos (<code>--:--</code>) los eventos que el trabajador aún no ha marcado hoy
+              para que pueda registrarlos desde su app móvil.
             </div>
 
             <form onSubmit={handleGuardarEdicion} className="space-y-3">
@@ -1509,7 +1509,7 @@ export default function HRDashboard() {
                 </div>
               </div>
 
-              {/* Bloque Feriado / ObservaciÃ³n Manual SUNAFIL */}
+              {/* Bloque Feriado / Observación Manual SUNAFIL */}
               <div className="rounded-lg bg-amber-50/80 border border-amber-200 p-3 space-y-2">
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
                   <input
@@ -1524,16 +1524,16 @@ export default function HRDashboard() {
                     }}
                     className="rounded border-slate-300 text-indigo-600"
                   />
-                  ðŸŽ‰ Marcar este dÃ­a como Feriado No Laborable
+                  🎉 Marcar este día como Feriado No Laborable
                 </label>
 
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
-                    ObservaciÃ³n Oficial para Tareo SUNAFIL (Lunes a SÃ¡bado)
+                    Observación Oficial para Tareo SUNAFIL (Lunes a Sábado)
                   </label>
                   <input
                     type="text"
-                    placeholder="Ej: Feriado Nacional / ComisiÃ³n de servicios..."
+                    placeholder="Ej: Feriado Nacional / Comisión de servicios..."
                     value={editTareoObs}
                     onChange={(e) => setEditTareoObs(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 bg-white outline-none focus:ring-2 focus:ring-indigo-500"
@@ -1548,13 +1548,13 @@ export default function HRDashboard() {
                 <textarea
                   required
                   rows={2}
-                  placeholder="Ej: OmisiÃ³n de marcaciÃ³n por comisiÃ³n de servicios autorizada mediante memorando..."
+                  placeholder="Ej: Omisión de marcación por comisión de servicios autorizada mediante memorando..."
                   className="w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 placeholder:text-slate-400 outline-none"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                 />
                 <span className="text-[10px] text-slate-400">
-                  MÃ­nimo 10 caracteres obligatorios.
+                  Mínimo 10 caracteres obligatorios.
                 </span>
               </div>
 
@@ -1593,15 +1593,15 @@ export default function HRDashboard() {
         </div>
       )}
 
-      {/* Modal RÃ¡pido de Feriado / ObservaciÃ³n Manual SUNAFIL */}
+      {/* Modal Rápido de Feriado / Observación Manual SUNAFIL */}
       {showHolidayModal && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200">
             <h2 className="text-lg font-bold text-slate-900">
-              ðŸŽ‰ Registrar Feriado u ObservaciÃ³n SUNAFIL
+              🎉 Registrar Feriado u Observación SUNAFIL
             </h2>
             <p className="text-xs text-slate-500 mt-1 mb-4">
-              Aplica feriados calendario u observaciones manuales de Lunes a SÃ¡bado. Los dÃ­as domingo se marcan automÃ¡ticamente como Descanso Semanal.
+              Aplica feriados calendario u observaciones manuales de Lunes a Sábado. Los días domingo se marcan automáticamente como Descanso Semanal.
             </p>
 
             <form onSubmit={handleGuardarFeriadoManual} className="space-y-3">
@@ -1625,7 +1625,7 @@ export default function HRDashboard() {
 
               <div>
                 <label className="text-xs font-bold text-slate-800 block mb-1">
-                  Fecha (Lunes a SÃ¡bado) *
+                  Fecha (Lunes a Sábado) *
                 </label>
                 <input
                   type="date"
@@ -1660,7 +1660,7 @@ export default function HRDashboard() {
                 <input
                   type="text"
                   required
-                  placeholder="Ej: FERIADO NO LABORABLE - DÃA DE TODOS LOS SANTOS"
+                  placeholder="Ej: FERIADO NO LABORABLE - DÍA DE TODOS LOS SANTOS"
                   value={holidayForm.tareoObservation}
                   onChange={(e) =>
                     setHolidayForm({ ...holidayForm, tareoObservation: e.target.value })
