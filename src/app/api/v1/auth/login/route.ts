@@ -1,3 +1,4 @@
+// src/app/api/v1/auth/login/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
@@ -10,9 +11,8 @@ const secretKey = new TextEncoder().encode(
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    // Soporta tanto el campo 'dni' (marcador empleados) como 'identifier' (login gerencial)
     const loginInput = (body.identifier || body.dni || '').trim();
-    const { password, portal } = body;
+    const { password, portal, deviceId, isStaging } = body;
 
     if (!loginInput || !password) {
       return NextResponse.json(
@@ -21,7 +21,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Buscar por DNI o por Email
     const user = await prisma.user.findFirst({
       where: {
         OR: [
@@ -39,7 +38,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Si el login se realiza desde el portal administrativo (/login), restringir a ADMIN y HR
     if (portal === 'ADMIN' && user.role !== 'ADMIN' && user.role !== 'HR') {
       return NextResponse.json(
         { error: 'Acceso denegado. Este portal es exclusivo para Gerencia y Recursos Humanos.' },
@@ -55,7 +53,64 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generar JWT para la sesión
+    const clientIp =
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('x-real-ip') ||
+      '127.0.0.1';
+
+    let currentBoundDeviceId = user.boundDeviceId;
+
+    // Bloqueo por dispositivo único (solo en Producción: isStaging === false)
+    if (portal !== 'ADMIN' && isStaging === false) {
+      if (!deviceId || typeof deviceId !== 'string' || deviceId.trim().length === 0) {
+        return NextResponse.json(
+          { error: 'No se pudo verificar la identidad del dispositivo móvil.' },
+          { status: 400 }
+        );
+      }
+
+      const cleanDeviceId = deviceId.trim();
+
+      const otherUserWithDevice = await prisma.user.findFirst({
+        where: {
+          boundDeviceId: cleanDeviceId,
+          id: { not: user.id },
+        },
+      });
+
+      if (otherUserWithDevice) {
+        return NextResponse.json(
+          {
+            error:
+              'Este dispositivo móvil ya está vinculado a otro trabajador. No se permite iniciar sesión con otra cuenta en el mismo equipo.',
+          },
+          { status: 403 }
+        );
+      }
+
+      if (!user.boundDeviceId) {
+        currentBoundDeviceId = cleanDeviceId;
+      } else if (user.boundDeviceId !== cleanDeviceId) {
+        return NextResponse.json(
+          {
+            error:
+              'Su cuenta está vinculada a otro dispositivo móvil. Solicite a Recursos Humanos la desvinculación si cambió de equipo.',
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        lastDeviceIp: clientIp,
+        ...(currentBoundDeviceId !== user.boundDeviceId && {
+          boundDeviceId: currentBoundDeviceId,
+        }),
+      },
+    });
+
     const token = await new SignJWT({
       userId: user.id,
       role: user.role,
@@ -67,9 +122,7 @@ export async function POST(req: NextRequest) {
       .setExpirationTime('12h')
       .sign(secretKey);
 
-    // Registrar en AuditLog si es acceso gerencial
     if (portal === 'ADMIN') {
-      const ipAddress = req.headers.get('x-forwarded-for')?.split(',')[0] || '127.0.0.1';
       await prisma.auditLog.create({
         data: {
           performedById: user.id,
@@ -77,12 +130,11 @@ export async function POST(req: NextRequest) {
           entityId: user.id,
           action: 'ADMIN_LOGIN',
           reason: `Inicio de sesión en panel de RRHH (${user.role})`,
-          ipAddress,
+          ipAddress: clientIp,
         },
       });
     }
 
-    // Respuesta conservando exactamente la estructura previa + companyConfig dinámico + estado de firma
     const response = NextResponse.json({
       success: true,
       token,
@@ -97,6 +149,8 @@ export async function POST(req: NextRequest) {
         role: user.role,
         isRemoteAllowed: user.isRemoteAllowed,
         hasSignature: Boolean(user.signatureBase64),
+        avatarUrl: user.avatarUrl || null,
+        boundDeviceId: currentBoundDeviceId || null,
       },
       companyConfig: {
         lunchWindowStart: user.company.lunchWindowStart ?? '13:00',

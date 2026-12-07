@@ -26,12 +26,14 @@ export async function PUT(
       homeOfficeQuota,
       baseSalary,
       payrollPolicyId,
+      avatarUrl,
+      boundDeviceId,
     } = body;
 
     const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: {
-        jobTitle,
+        ...(jobTitle !== undefined ? { jobTitle } : {}),
         ...(role && ['ADMIN', 'HR', 'EMPLOYEE'].includes(role) ? { role } : {}),
         ...(biometricCode !== undefined
           ? {
@@ -43,12 +45,18 @@ export async function PUT(
           : {}),
         ...(typeof isSubjectToSupervision === 'boolean' ? { isSubjectToSupervision } : {}),
         ...(typeof isRemoteAllowed === 'boolean' ? { isRemoteAllowed } : {}),
-        workStartTime,
-        toleranceMinutes: Number(toleranceMinutes),
-        homeOfficeQuota: Number(homeOfficeQuota),
-        baseSalary: Number(baseSalary),
-        payrollPolicyId:
-          payrollPolicyId && String(payrollPolicyId).trim() !== '' ? payrollPolicyId : null,
+        ...(workStartTime !== undefined ? { workStartTime } : {}),
+        ...(toleranceMinutes !== undefined ? { toleranceMinutes: Number(toleranceMinutes) } : {}),
+        ...(homeOfficeQuota !== undefined ? { homeOfficeQuota: Number(homeOfficeQuota) } : {}),
+        ...(baseSalary !== undefined ? { baseSalary: Number(baseSalary) } : {}),
+        ...(payrollPolicyId !== undefined
+          ? {
+              payrollPolicyId:
+                payrollPolicyId && String(payrollPolicyId).trim() !== '' ? payrollPolicyId : null,
+            }
+          : {}),
+        ...(avatarUrl !== undefined ? { avatarUrl: avatarUrl || null } : {}),
+        ...(boundDeviceId !== undefined ? { boundDeviceId: boundDeviceId || null } : {}),
       },
       include: {
         payrollPolicy: true,
@@ -62,6 +70,51 @@ export async function PUT(
     });
   } catch (error: any) {
     console.error('❌ Error actualizando usuario:', error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> | { id: string } }
+) {
+  try {
+    const resolvedParams = await params;
+    const userId = resolvedParams?.id;
+
+    if (!userId) {
+      return NextResponse.json({ error: 'ID de usuario no recibido' }, { status: 400 });
+    }
+
+    const body = await req.json();
+    const { avatarUrl, boundDeviceId } = body;
+
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(avatarUrl !== undefined ? { avatarUrl: avatarUrl || null } : {}),
+        ...(boundDeviceId !== undefined ? { boundDeviceId: boundDeviceId || null } : {}),
+      },
+      select: {
+        id: true,
+        dni: true,
+        name: true,
+        lastName: true,
+        avatarUrl: true,
+        boundDeviceId: true,
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      message:
+        boundDeviceId === null
+          ? 'Dispositivo móvil desvinculado correctamente'
+          : 'Perfil actualizado correctamente',
+      user: updatedUser,
+    });
+  } catch (error: any) {
+    console.error('❌ Error en PATCH de usuario:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

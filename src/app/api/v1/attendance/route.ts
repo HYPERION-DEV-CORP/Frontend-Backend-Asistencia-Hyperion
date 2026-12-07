@@ -26,7 +26,7 @@ function getPeruParts(date: Date) {
   const peruDate = new Date(date.getTime() - 5 * 60 * 60 * 1000);
   const dayKey = peruDate.toISOString().slice(0, 10);
   const dayDate = new Date(`${dayKey}T00:00:00.000Z`);
-  const dayOfWeek = peruDate.getUTCDay(); // 0=Dom ... 6=Sáb
+  const dayOfWeek = peruDate.getUTCDay();
   const hour = peruDate.getUTCHours();
   const minute = peruDate.getUTCMinutes();
   const totalMinutes = hour * 60 + minute;
@@ -42,7 +42,17 @@ function buildPeruDateTime(dayKey: string, hour: number, minute: number): Date {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { userId, type, actionType, lat, lng, signature, qrContent } = body;
+    const {
+      userId,
+      type,
+      actionType,
+      lat,
+      lng,
+      signature,
+      qrContent,
+      deviceId,
+      isStaging,
+    } = body;
 
     const latitude = parseFloat(lat);
     const longitude = parseFloat(lng);
@@ -66,7 +76,9 @@ export async function POST(req: NextRequest) {
             authorizedLocations: { where: { isActive: true } },
           },
         },
-        homeAddresses: true,
+        homeAddresses: {
+          orderBy: { createdAt: 'asc' },
+        },
         payrollPolicy: true,
       },
     });
@@ -76,6 +88,35 @@ export async function POST(req: NextRequest) {
         { error: 'Usuario no encontrado en la base de datos' },
         { status: 404 }
       );
+    }
+
+    // 1.0 VALIDAR DISPOSITIVO VINCULADO EN PRODUCCIÓN
+    if (isStaging === false) {
+      if (!deviceId || typeof deviceId !== 'string' || deviceId.trim().length === 0) {
+        return NextResponse.json(
+          { error: 'No se recibió el identificador del dispositivo móvil.' },
+          { status: 400 }
+        );
+      }
+
+      if (user.boundDeviceId && user.boundDeviceId !== deviceId.trim()) {
+        return NextResponse.json(
+          { error: 'Dispositivo móvil no autorizado para marcar asistencia con esta cuenta.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const clientIp =
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('x-real-ip') ||
+      null;
+
+    if (clientIp && clientIp !== user.lastDeviceIp) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lastDeviceIp: clientIp },
+      });
     }
 
     const company = user.company;
@@ -93,7 +134,7 @@ export async function POST(req: NextRequest) {
     await assertPeriodIsOpen(today, user.companyId);
 
     // ---------------------------------------------------------
-    // 2. VALIDACIÓN DE GEOCERCAS MULTI-SEDE Y TRABAJO REMOTO
+    // 2. VALIDACIÓN DE GEOCERCAS MULTI-SEDE Y TRABAJO REMOTO (100M)
     // ---------------------------------------------------------
     let homeOfficeRemaining = 0;
     let matchedLocationId: string | null = null;
@@ -168,6 +209,50 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (user.homeAddresses.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'Debe registrar primero al menos un punto GPS de trabajo remoto antes de marcar asistencia.',
+          },
+          { status: 403 }
+        );
+      }
+
+      let closestHome = user.homeAddresses[0];
+      let closestHomeDist = Infinity;
+      let matchedHome: (typeof user.homeAddresses)[0] | null = null;
+
+      for (const addr of user.homeAddresses) {
+        const allowedRadius = addr.radiusM || 100.0;
+        const dist = calculateDistanceInMeters(
+          latitude,
+          longitude,
+          addr.latitude,
+          addr.longitude
+        );
+        if (dist < closestHomeDist) {
+          closestHomeDist = dist;
+          closestHome = addr;
+        }
+        if (dist <= allowedRadius) {
+          matchedHome = addr;
+          break;
+        }
+      }
+
+      if (!matchedHome) {
+        const allowedRadius = closestHome.radiusM || 100.0;
+        return NextResponse.json(
+          {
+            error: `Fuera del rango permitido de su ubicación remota. Punto más cercano: "${closestHome.alias || 'Domicilio'}" a ${Math.round(closestHomeDist)}m (Límite: ${allowedRadius}m a la redonda).`,
+          },
+          { status: 403 }
+        );
+      }
+
+      matchedLocationName = `Trabajo Remoto (${matchedHome.alias || 'Domicilio Verificado'})`;
+
       const startOfMonth = new Date(`${dayKey.slice(0, 7)}-01T00:00:00.000Z`);
       const endOfMonth = new Date(
         Date.UTC(Number(dayKey.slice(0, 4)), Number(dayKey.slice(5, 7)), 0, 23, 59, 59)
@@ -193,28 +278,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (user.homeAddresses.length > 0) {
-        const enRango = user.homeAddresses.some((addr) => {
-          const dist = calculateDistanceInMeters(
-            latitude,
-            longitude,
-            addr.latitude,
-            addr.longitude
-          );
-          return dist <= 50.0;
-        });
-
-        if (!enRango) {
-          return NextResponse.json(
-            {
-              error:
-                'No se encuentra en el rango de ninguno de sus domicilios registrados para Trabajo Remoto (Límite 50m).',
-            },
-            { status: 403 }
-          );
-        }
-      }
-
       homeOfficeRemaining = user.homeOfficeQuota - (homeOfficeCount + 1);
     }
 
@@ -227,7 +290,7 @@ export async function POST(req: NextRequest) {
 
     const currentAction = actionType || 'CHECK_IN';
 
-    // A) REGISTRO DE INGRESO (CHECK_IN) - FRANJA DINÁMICA
+    // A) REGISTRO DE INGRESO (CHECK_IN)
     if (currentAction === 'CHECK_IN') {
       if (record) {
         return NextResponse.json(
@@ -253,8 +316,7 @@ export async function POST(req: NextRequest) {
       });
 
       if (lastRecord && lastRecord.checkOut) {
-        const restMs =
-          serverTimestamp.getTime() - lastRecord.checkOut.getTime();
+        const restMs = serverTimestamp.getTime() - lastRecord.checkOut.getTime();
         const restHours = restMs / (1000 * 60 * 60);
         if (restHours < 12) {
           const remainingMinutes = Math.ceil((12 - restHours) * 60);
@@ -295,7 +357,12 @@ export async function POST(req: NextRequest) {
           latitude,
           longitude,
           employeeSignature: signature || user.signatureBase64 || null,
-          observations: matchedLocationName ? `Sede: ${matchedLocationName}` : null,
+          observations:
+            type === 'HOME_OFFICE'
+              ? matchedLocationName || 'Trabajo Remoto (Domicilio Verificado)'
+              : matchedLocationName
+              ? `Sede: ${matchedLocationName}`
+              : null,
         },
       });
 
@@ -312,7 +379,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // B) INICIO DE REFRIGERIO (LUNCH_START) - VENTANA DINÁMICA DE EMPRESA
+    // B) INICIO DE REFRIGERIO (LUNCH_START)
     else if (currentAction === 'LUNCH_START') {
       if (!record) {
         return NextResponse.json(
@@ -330,7 +397,10 @@ export async function POST(req: NextRequest) {
 
       if (!lunchDays.includes(dayOfWeek)) {
         return NextResponse.json(
-          { error: 'El día de hoy no contempla turno de refrigerio según la política de la empresa.' },
+          {
+            error:
+              'El día de hoy no contempla turno de refrigerio según la política de la empresa.',
+          },
           { status: 400 }
         );
       }
@@ -370,7 +440,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // C) FIN DE REFRIGERIO (LUNCH_END) - DURACIÓN Y TOPE DINÁMICO DE EMPRESA
+    // C) FIN DE REFRIGERIO (LUNCH_END)
     else if (currentAction === 'LUNCH_END') {
       if (!record || !record.lunchStart) {
         return NextResponse.json(
@@ -441,7 +511,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // D) REGISTRO DE SALIDA (CHECK_OUT) - FRANJA DINÁMICA DE EMPRESA
+    // D) REGISTRO DE SALIDA (CHECK_OUT)
     else if (currentAction === 'CHECK_OUT') {
       if (!record || !record.checkIn) {
         return NextResponse.json(

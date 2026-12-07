@@ -1,3 +1,4 @@
+// src/app/api/v1/users/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
@@ -14,6 +15,7 @@ export async function GET() {
       include: {
         payrollPolicy: true,
         company: true,
+        homeAddresses: true,
       },
     });
 
@@ -99,10 +101,11 @@ export async function POST(req: NextRequest) {
       },
       include: {
         payrollPolicy: true,
+        homeAddresses: true,
       },
     });
 
-    // Recuperar y reasignar marcaciones biométricas pendientes (Mejora D)
+    // Recuperar y reasignar marcaciones biométricas pendientes
     let recoveredPunches = 0;
     const candidateCodes = new Set<string>([newUser.dni, newUser.dni.replace(/^0+/, '')]);
     if (newUser.biometricCode) {
@@ -120,7 +123,6 @@ export async function POST(req: NextRequest) {
 
     if (unmatchedLogs.length > 0) {
       const punchesToRecover: BiometricPunchInput[] = unmatchedLogs.map((log) => {
-        // Convertir punchTime a fecha calendario Perú (UTC-5)
         const peruTime = new Date(log.punchTime.getTime() - 5 * 60 * 60 * 1000);
         const dayKey = peruTime.toISOString().slice(0, 10);
         const dayDate = new Date(`${dayKey}T00:00:00.000Z`);
