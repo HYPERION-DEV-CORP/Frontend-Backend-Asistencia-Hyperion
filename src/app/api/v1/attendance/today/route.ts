@@ -1,3 +1,4 @@
+// src/app/api/v1/attendance/today/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
@@ -40,10 +41,40 @@ export async function GET(req: NextRequest) {
       },
     });
 
+    const records = {
+      CHECK_IN: record?.checkIn ?? null,
+      LUNCH_START: record?.lunchStart ?? null,
+      LUNCH_END: record?.lunchEnd ?? null,
+      CHECK_OUT: record?.checkOut ?? null,
+    };
+
+    let nextAction = 'CHECK_IN';
+    let nextActionLabel = 'Registrar Ingreso (Entrada)';
+
+    if (!record?.checkIn) {
+      nextAction = 'CHECK_IN';
+      nextActionLabel = 'Registrar Ingreso (Entrada)';
+    } else if (!record?.lunchStart) {
+      nextAction = 'LUNCH_START';
+      nextActionLabel = 'Iniciar Refrigerio';
+    } else if (!record?.lunchEnd) {
+      nextAction = 'LUNCH_END';
+      nextActionLabel = 'Finalizar Refrigerio (Retorno)';
+    } else if (!record?.checkOut) {
+      nextAction = 'CHECK_OUT';
+      nextActionLabel = 'Registrar Salida';
+    } else {
+      nextAction = 'COMPLETED';
+      nextActionLabel = 'Jornada Completada';
+    }
+
     return NextResponse.json({
       success: true,
       isRemoteAllowed: user.isRemoteAllowed,
       record,
+      records,
+      nextAction,
+      nextActionLabel,
       companyConfig: {
         biometricCheckInStart: user.company.biometricCheckInStart ?? '06:00',
         biometricCheckInEnd: user.company.biometricCheckInEnd ?? '11:59',
