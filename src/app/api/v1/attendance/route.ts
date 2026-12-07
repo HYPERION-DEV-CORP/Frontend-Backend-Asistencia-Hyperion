@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1.0 VALIDAR DISPOSITIVO VINCULADO EN PRODUCCIÓN
+    // 1.0 VALIDAR Y VINCULAR DISPOSITIVO EN PRODUCCIÓN
     if (isStaging === false) {
       if (!deviceId || typeof deviceId !== 'string' || deviceId.trim().length === 0) {
         return NextResponse.json(
@@ -99,11 +99,21 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (user.boundDeviceId && user.boundDeviceId !== deviceId.trim()) {
+      const cleanDeviceId = deviceId.trim();
+
+      if (user.boundDeviceId && user.boundDeviceId !== cleanDeviceId) {
         return NextResponse.json(
           { error: 'Dispositivo móvil no autorizado para marcar asistencia con esta cuenta.' },
           { status: 403 }
         );
+      }
+
+      // Si aún no tiene dispositivo vinculado en producción, lo vinculamos ahora
+      if (!user.boundDeviceId) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { boundDeviceId: cleanDeviceId },
+        });
       }
     }
 
@@ -259,12 +269,13 @@ export async function POST(req: NextRequest) {
       );
 
       const homeOfficeCount = await prisma.attendanceRecord.count({
-        where: {
-          userId: user.id,
-          type: 'HOME_OFFICE',
-          date: { gte: startOfMonth, lte: endOfMonth },
-        },
-      });
+      where: {
+        userId: user.id,
+        type: 'HOME_OFFICE',
+        status: { in: ['PRESENT', 'LATE'] },
+        date: { gte: startOfMonth, lte: endOfMonth },
+      },
+    });
 
       if (
         homeOfficeCount >= user.homeOfficeQuota &&
@@ -361,8 +372,8 @@ export async function POST(req: NextRequest) {
             type === 'HOME_OFFICE'
               ? matchedLocationName || 'Trabajo Remoto (Domicilio Verificado)'
               : matchedLocationName
-              ? `Sede: ${matchedLocationName}`
-              : null,
+                ? `Sede: ${matchedLocationName}`
+                : null,
         },
       });
 
@@ -560,7 +571,7 @@ export async function POST(req: NextRequest) {
       const expectedStart = buildPeruDateTime(dayKey, workHour, workMin);
       const officialCheckOut = new Date(
         expectedStart.getTime() +
-          (Math.round(effectiveDayHours * 60) + lunchMinutesToday) * 60_000
+        (Math.round(effectiveDayHours * 60) + lunchMinutesToday) * 60_000
       );
 
       const [winStartH, winStartM] = parseTimeHHMM(lunchWindowStartStr, 13, 0);

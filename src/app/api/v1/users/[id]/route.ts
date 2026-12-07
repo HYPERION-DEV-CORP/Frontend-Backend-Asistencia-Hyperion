@@ -2,6 +2,58 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> | { id: string } }
+) {
+  try {
+    const resolvedParams = await params;
+    const identifier = resolvedParams?.id;
+
+    if (!identifier) {
+      return NextResponse.json(
+        { error: 'ID de usuario no recibido' },
+        { status: 400 }
+      );
+    }
+
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [{ id: identifier }, { dni: identifier }],
+      },
+      select: {
+        id: true,
+        dni: true,
+        name: true,
+        lastName: true,
+        email: true,
+        jobTitle: true,
+        role: true,
+        isRemoteAllowed: true,
+        homeOfficeQuota: true,
+        avatarUrl: true,
+        signatureBase64: true,
+        boundDeviceId: true,
+      },
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Usuario no encontrado' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      user,
+    });
+  } catch (error: any) {
+    console.error('❌ Error obteniendo perfil de usuario:', error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> | { id: string } }
@@ -11,7 +63,10 @@ export async function PUT(
     const userId = resolvedParams?.id;
 
     if (!userId) {
-      return NextResponse.json({ error: 'ID de usuario no recibido' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'ID de usuario no recibido' },
+        { status: 400 }
+      );
     }
 
     const body = await req.json();
@@ -43,20 +98,32 @@ export async function PUT(
                   : null,
             }
           : {}),
-        ...(typeof isSubjectToSupervision === 'boolean' ? { isSubjectToSupervision } : {}),
+        ...(typeof isSubjectToSupervision === 'boolean'
+          ? { isSubjectToSupervision }
+          : {}),
         ...(typeof isRemoteAllowed === 'boolean' ? { isRemoteAllowed } : {}),
         ...(workStartTime !== undefined ? { workStartTime } : {}),
-        ...(toleranceMinutes !== undefined ? { toleranceMinutes: Number(toleranceMinutes) } : {}),
-        ...(homeOfficeQuota !== undefined ? { homeOfficeQuota: Number(homeOfficeQuota) } : {}),
-        ...(baseSalary !== undefined ? { baseSalary: Number(baseSalary) } : {}),
+        ...(toleranceMinutes !== undefined
+          ? { toleranceMinutes: Number(toleranceMinutes) }
+          : {}),
+        ...(homeOfficeQuota !== undefined
+          ? { homeOfficeQuota: Number(homeOfficeQuota) }
+          : {}),
+        ...(baseSalary !== undefined
+          ? { baseSalary: Number(baseSalary) }
+          : {}),
         ...(payrollPolicyId !== undefined
           ? {
               payrollPolicyId:
-                payrollPolicyId && String(payrollPolicyId).trim() !== '' ? payrollPolicyId : null,
+                payrollPolicyId && String(payrollPolicyId).trim() !== ''
+                  ? payrollPolicyId
+                  : null,
             }
           : {}),
         ...(avatarUrl !== undefined ? { avatarUrl: avatarUrl || null } : {}),
-        ...(boundDeviceId !== undefined ? { boundDeviceId: boundDeviceId || null } : {}),
+        ...(boundDeviceId !== undefined
+          ? { boundDeviceId: boundDeviceId || null }
+          : {}),
       },
       include: {
         payrollPolicy: true,
@@ -83,7 +150,10 @@ export async function PATCH(
     const userId = resolvedParams?.id;
 
     if (!userId) {
-      return NextResponse.json({ error: 'ID de usuario no recibido' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'ID de usuario no recibido' },
+        { status: 400 }
+      );
     }
 
     const body = await req.json();
@@ -93,7 +163,9 @@ export async function PATCH(
       where: { id: userId },
       data: {
         ...(avatarUrl !== undefined ? { avatarUrl: avatarUrl || null } : {}),
-        ...(boundDeviceId !== undefined ? { boundDeviceId: boundDeviceId || null } : {}),
+        ...(boundDeviceId !== undefined
+          ? { boundDeviceId: boundDeviceId || null }
+          : {}),
       },
       select: {
         id: true,

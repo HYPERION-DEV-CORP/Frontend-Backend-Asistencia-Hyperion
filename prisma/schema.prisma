@@ -148,6 +148,7 @@ model User {
   payrollPolicy   PayrollPolicy? @relation(fields: [payrollPolicyId], references: [id])
 
   signatureBase64     String?   @db.Text // Firma configurada en el perfil de la app móvil (marcación diaria)
+  signatureUrl        String?   // Campo existente para firma
   avatarUrl           String?   @db.Text // Foto de perfil del trabajador (Base64 comprimido o URL)
   boundDeviceId       String?   @unique  // ID único del dispositivo vinculado en Producción
   lastDeviceIp        String?            // Última IP registrada para auditoría
@@ -172,13 +173,15 @@ model HomeAddress {
   alias     String  @default("Casa Principal")
   latitude  Float
   longitude Float
-  radiusM   Float   @default(50.0) // Radio permitido a la redonda en metros
+  radiusM   Float   @default(100.0) // Radio permitido a la redonda en metros (100m)
   address   String?
   isPrimary Boolean @default(true)
 
-  userId    String   @unique // Garantiza 1 único punto registrado por trabajador
+  userId    String   // Sin @unique para permitir hasta 2 ubicaciones por trabajador
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 model AttendanceRecord {
