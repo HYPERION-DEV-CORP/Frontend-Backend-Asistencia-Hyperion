@@ -13,6 +13,8 @@ import {
   FileText,
   CalendarCheck,
   AlertCircle,
+  Printer,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface Permission {
@@ -31,6 +33,7 @@ interface Permission {
   metadata?: Record<string, any> | null;
   startDate: string;
   endDate: string;
+  createdAt?: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   approvedBy?: string | null;
   employeeSignature?: string | null;
@@ -60,6 +63,9 @@ export default function PermissionsPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [showModal, setShowModal] = useState(false);
   const [selectedSignature, setSelectedSignature] = useState<string | null>(null);
+
+  // Modal de Vista Previa del Formato Oficial Llenado
+  const [previewPermission, setPreviewPermission] = useState<Permission | null>(null);
 
   // Modal de Aprobación con opciones según formato
   const [approveTarget, setApproveTarget] = useState<Permission | null>(null);
@@ -285,11 +291,11 @@ export default function PermissionsPage() {
     }
   };
 
-  const resolveSignatureImageSrc = (rawSig: string) => {
+  const resolveSignatureImageSrc = (rawSig?: string | null) => {
+    if (!rawSig) return null;
     const trimmed = rawSig.trim();
     if (trimmed.startsWith('data:image')) return trimmed;
     if (trimmed === 'BIOMETRIC_FINGERPRINT_VERIFIED') return null;
-    // Si es base64 puro (PNG/JPEG), anteponer el encabezado data URI
     if (/^[A-Za-z0-9+/=\s]+$/.test(trimmed) && trimmed.length > 60) {
       return `data:image/png;base64,${trimmed.replace(/\s+/g, '')}`;
     }
@@ -304,6 +310,313 @@ export default function PermissionsPage() {
 
   const inputClass =
     'w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-xs text-white placeholder:text-slate-500 focus:border-[#00BFA5] focus:outline-none';
+
+  // Renderizador del Documento Oficial Llenado según las 3 plantillas Word
+  const renderOfficialPapeletaDocument = (p: Permission) => {
+    const startDt = new Date(p.startDate);
+    const endDt = new Date(p.endDate);
+    const createdDt = p.createdAt ? new Date(p.createdAt) : startDt;
+    const empSigSrc = resolveSignatureImageSrc(p.employeeSignature);
+
+    const fmtDate = (d: Date) =>
+      d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const fmtTime = (d: Date) =>
+      d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+    const checkBox = (checked: boolean) => (
+      <span className="inline-block font-mono font-bold mr-1.5">
+        [{checked ? ' X ' : '   '}]
+      </span>
+    );
+
+    const diffMs = Math.max(0, endDt.getTime() - startDt.getTime());
+    const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)));
+    const diffTotalMin = Math.round(diffMs / (1000 * 60));
+    const diffHours = Math.floor(diffTotalMin / 60);
+    const diffMins = diffTotalMin % 60;
+
+    return (
+      <div
+        id="printable-papeleta"
+        className="bg-white text-slate-900 p-6 sm:p-8 rounded-lg border border-slate-300 shadow-inner text-xs space-y-4 font-sans"
+      >
+        {/* Encabezado Empresa + Título del Formato */}
+        <div className="border-b-2 border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold tracking-wider text-slate-600 uppercase">
+              HYPERION DIGITAL SECURITY S.A.C.
+            </p>
+            <h2 className="text-base font-extrabold text-slate-900 uppercase mt-0.5">
+              {p.type === 'OVERTIME_AUTH'
+                ? 'Papeleta de Autorización de Horas Extras'
+                : p.type === 'PERSONAL_PERMIT_DAYS'
+                ? 'Papeleta de Permiso Personal (Por Días)'
+                : 'Papeleta de Permiso Personal (Por Horas)'}
+            </h2>
+          </div>
+          <div className="text-right font-mono text-[11px]">
+            <p>
+              <strong>Fecha:</strong> {fmtDate(createdDt)}
+            </p>
+            <p className="mt-0.5">
+              <strong>Estado:</strong>{' '}
+              <span
+                className={`px-2 py-0.5 rounded font-bold ${
+                  p.status === 'APPROVED'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : p.status === 'REJECTED'
+                    ? 'bg-rose-100 text-rose-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {p.status === 'APPROVED'
+                  ? 'APROBADA'
+                  : p.status === 'REJECTED'
+                  ? 'RECHAZADA'
+                  : 'PENDIENTE'}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {/* DATOS DEL TRABAJADOR / COLABORADOR */}
+        <div className="border border-slate-400 rounded p-3 space-y-2 bg-slate-50">
+          <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
+            {p.type === 'OVERTIME_AUTH' ? 'Datos del Trabajador' : 'Datos del Colaborador'}
+          </p>
+          <p>
+            <strong>Nombre:</strong> {p.user.name} {p.user.lastName}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <p>
+              <strong>DNI:</strong> {p.user.dni}
+            </p>
+            <p>
+              <strong>Área:</strong> {p.area || p.user.jobTitle || 'No especificada'}
+            </p>
+          </div>
+        </div>
+
+        {/* CUERPO ESPECÍFICO SEGÚN FORMATO */}
+        {p.type === 'OVERTIME_AUTH' ? (
+          <>
+            <div className="border border-slate-400 rounded p-3 space-y-2">
+              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
+                Programación del Sobretiempo
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <p>
+                  <strong>Fecha del sobretiempo:</strong> {fmtDate(startDt)}
+                </p>
+                <p>
+                  <strong>Hora de Inicio:</strong>{' '}
+                  {p.metadata?.startTimeStr || fmtTime(startDt)}
+                </p>
+                <p>
+                  <strong>Hora de Término:</strong>{' '}
+                  {p.metadata?.endTimeStr || fmtTime(endDt)}
+                </p>
+              </div>
+            </div>
+
+            <div className="border border-slate-400 rounded p-3 space-y-1.5">
+              <p className="font-bold uppercase text-[11px] text-slate-700">
+                Justificación del Trabajo
+              </p>
+              <p className="text-slate-800 whitespace-pre-wrap">
+                <strong>Motivo / Tarea a realizar:</strong> {p.reason}
+              </p>
+            </div>
+
+            <div className="border border-slate-400 rounded p-3 space-y-1.5">
+              <p className="font-bold uppercase text-[11px] text-slate-700">
+                Destino del Sobretiempo
+              </p>
+              <p>
+                {checkBox(p.overtimeCompensation !== 'COMPENSATED_REST')}
+                Serán pagadas en dinero
+              </p>
+              <p>
+                {checkBox(p.overtimeCompensation === 'COMPENSATED_REST')}
+                Serán compensadas con descanso
+              </p>
+            </div>
+
+            <div className="border border-slate-400 rounded p-3 space-y-2 bg-slate-50">
+              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
+                Control de Ejecución (Llenar al finalizar la jornada)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <p>
+                  <strong>Hora real de ingreso al sobretiempo:</strong>{' '}
+                  {p.actualOvertimeStart || '_________________'}
+                </p>
+                <p>
+                  <strong>Hora real de salida del sobretiempo:</strong>{' '}
+                  {p.actualOvertimeEnd || '_________________'}
+                </p>
+              </div>
+              <p>
+                <strong>TOTAL HORAS REALIZADAS:</strong>{' '}
+                {p.actualOvertimeSummary || '________ horas con ________ minutos.'}
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* DETALLE DEL PERMISO (POR DÍAS O POR HORAS) */}
+            <div className="border border-slate-400 rounded p-3 space-y-2">
+              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
+                Detalle del Permiso
+              </p>
+              {p.type === 'PERSONAL_PERMIT_DAYS' ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <p>
+                      <strong>Fecha que inicia permiso:</strong> {fmtDate(startDt)}
+                    </p>
+                    <p>
+                      <strong>Fecha que finaliza permiso:</strong> {fmtDate(endDt)}
+                    </p>
+                  </div>
+                  <p>
+                    <strong>Total de días:</strong>{' '}
+                    {p.metadata?.totalDays ?? diffDays} día(s)
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <p>
+                      <strong>Fecha del permiso:</strong> {fmtDate(startDt)}
+                    </p>
+                    <p>
+                      <strong>Hora de salida:</strong>{' '}
+                      {p.metadata?.exitTimeStr || fmtTime(startDt)}
+                    </p>
+                    <p>
+                      <strong>Hora de retorno:</strong>{' '}
+                      {p.metadata?.returnTimeStr || fmtTime(endDt)}
+                    </p>
+                  </div>
+                  <p>
+                    <strong>Total horas/minutos:</strong>{' '}
+                    {p.metadata?.durationText || `${diffHours} hora(s) con ${diffMins} minuto(s)`}
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* MOTIVO DEL PERMISO */}
+            <div className="border border-slate-400 rounded p-3 space-y-1.5">
+              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
+                Motivo del Permiso
+              </p>
+              <p>
+                {checkBox(p.permitReasonCategory === 'HEALTH')}
+                Salud (Cita médica / Emergencia)
+              </p>
+              <p>
+                {checkBox(p.permitReasonCategory === 'PERSONAL_JUDICIAL')}
+                Trámites Personales / Judiciales
+              </p>
+              <p>
+                {checkBox(p.permitReasonCategory === 'FAMILY')}
+                Temas Familiares
+              </p>
+              <p>
+                {checkBox(
+                  p.permitReasonCategory === 'OTHER' || !p.permitReasonCategory
+                )}
+                Otros / Sustento: <span className="underline">{p.reason}</span>
+              </p>
+            </div>
+
+            {/* TIPO DE PERMISO (A MARCAR POR RR.HH. / JEFE) */}
+            <div className="border border-slate-400 rounded p-3 space-y-1.5 bg-slate-50">
+              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
+                Tipo de Permiso (A marcar por RR.HH. / Jefe)
+              </p>
+              <p>
+                {checkBox(p.permitPayType === 'WITH_PAY')}
+                <strong>Con goce de haber</strong> (Pagado / Licencia legal)
+              </p>
+              <p>
+                {checkBox(p.permitPayType === 'WITHOUT_PAY')}
+                <strong>Sin goce de haber</strong> (Sujeto a descuento)
+              </p>
+              <p>
+                {checkBox(p.permitPayType === 'SUBJECT_TO_RECOVERY')}
+                <strong>Sujeto a recuperación</strong> (Se recuperan las horas el/los días:{' '}
+                <span className="underline">
+                  {p.recoveryDates || '_______________________'}
+                </span>
+                )
+              </p>
+            </div>
+          </>
+        )}
+
+        {/* Si fue RECHAZADA, mostrar motivo */}
+        {p.status === 'REJECTED' && (
+          <div className="border border-rose-400 bg-rose-50 text-rose-900 rounded p-3">
+            <p className="font-bold uppercase text-[11px]">Solicitud Rechazada</p>
+            <p className="mt-0.5">
+              <strong>Motivo:</strong> {p.rejectionReason || 'No especificado'}
+            </p>
+          </div>
+        )}
+
+        {/* PIE DE FIRMAS (EMPLEADO / JEFE DIRECTO / RRHH) */}
+        <div className="grid grid-cols-3 gap-4 pt-6 text-center text-[11px]">
+          <div className="flex flex-col items-center justify-end">
+            <div className="h-16 flex items-center justify-center mb-1">
+              {empSigSrc ? (
+                <img
+                  src={empSigSrc}
+                  alt="Firma Empleado"
+                  className="max-h-14 object-contain"
+                />
+              ) : (
+                <span className="text-[10px] text-slate-400 italic">
+                  {p.employeeSignature ? 'Firmado digitalmente' : 'Sin firma'}
+                </span>
+              )}
+            </div>
+            <div className="w-full border-t border-slate-800 pt-1 font-bold">
+              Firma del Empleado
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-end">
+            <div className="h-16 flex items-center justify-center mb-1">
+              {p.status === 'APPROVED' && (
+                <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
+                  APROBADO ({p.approvedBy || 'Jefatura'})
+                </span>
+              )}
+            </div>
+            <div className="w-full border-t border-slate-800 pt-1 font-bold">
+              Firma del Jefe Directo
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-end">
+            <div className="h-16 flex items-center justify-center mb-1">
+              {p.status === 'APPROVED' && (
+                <span className="text-[10px] font-mono text-blue-800">
+                  {p.signatureCode ? `Cód: ${p.signatureCode.slice(0, 12)}` : 'Validado RR.HH.'}
+                </span>
+              )}
+            </div>
+            <div className="w-full border-t border-slate-800 pt-1 font-bold">
+              Firma de RRHH
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -450,6 +763,15 @@ export default function PermissionsPage() {
 
                 {/* Acciones de RRHH / Jefatura */}
                 <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Botón Ver Papeleta Llenada (Formato Oficial) */}
+                  <button
+                    onClick={() => setPreviewPermission(p)}
+                    className="flex items-center gap-1.5 bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 text-indigo-300 text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-300" />
+                    Ver Papeleta
+                  </button>
+
                   {p.employeeSignature ? (
                     <button
                       onClick={() => setSelectedSignature(p.employeeSignature!)}
@@ -528,6 +850,66 @@ export default function PermissionsPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal Vista Previa del Formato Oficial Llenado */}
+      {previewPermission && (
+        <div className="fixed inset-0 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4 z-50 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl bg-slate-900 p-5 shadow-2xl border border-slate-700 space-y-4 my-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-[#00BFA5]" />
+                Vista Previa de Papeleta Oficial
+              </h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex items-center gap-1.5 bg-[#005F87] hover:bg-[#005F87]/80 text-white text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Imprimir / PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPermission(null)}
+                  className="text-slate-400 hover:text-white cursor-pointer p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {renderOfficialPapeletaDocument(previewPermission)}
+
+            {previewPermission.status === 'PENDING' && (
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewPermission;
+                    setPreviewPermission(null);
+                    openRejectModal(target);
+                  }}
+                  className="rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-700 px-4 py-2 text-xs font-bold text-rose-300 cursor-pointer"
+                >
+                  Rechazar Papeleta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewPermission;
+                    setPreviewPermission(null);
+                    openApproveModal(target);
+                  }}
+                  className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  Aprobar y Firmar
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
