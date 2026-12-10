@@ -40,10 +40,11 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/v1/users/') ||
     pathname.startsWith('/api/v1/biometric/') ||
     pathname.startsWith('/api/v1/reports/attendance-sheet') ||
-    (pathname === '/api/v1/hr/permissions' && method === 'POST') ||
-    (pathname === '/api/v1/hr/permissions' &&
+    (pathname === '/api/v1/permissions' && method === 'POST') ||
+    (pathname === '/api/v1/permissions' &&
       method === 'GET' &&
-      Boolean(req.nextUrl.searchParams.get('userId')?.trim()));
+      Boolean(req.nextUrl.searchParams.get('userId')?.trim())) ||
+    (pathname === '/api/v1/hr/permissions' && method === 'POST');
 
   if (isPublicMobileApi) {
     return applyCorsHeaders(NextResponse.next(), origin);
