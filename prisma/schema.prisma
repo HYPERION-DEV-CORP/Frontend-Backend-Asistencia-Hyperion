@@ -36,11 +36,14 @@ enum PermissionStatus {
 }
 
 enum PermissionType {
-  MEDICAL_LEAVE // Descanso Médico (ESSALUD)
-  PERSONAL_PERMIT // Papeleta de Salida Particular
-  MATERNITY_PATERNITY // Licencia Maternidad/Paternidad
-  VACATION_LEAVE // Saldo de Vacaciones
-  COMMISSION // Comisión de Servicio Externo
+  OVERTIME_AUTH         // Papeleta de Autorización de Horas Extras
+  PERSONAL_PERMIT_DAYS  // Papeleta de Permiso Personal (por días)
+  PERSONAL_PERMIT_HOURS // Papeleta de Permiso Personal (por horas)
+  MEDICAL_LEAVE         // Descanso Médico (ESSALUD)
+  PERSONAL_PERMIT       // Papeleta de Salida Particular (legado)
+  MATERNITY_PATERNITY   // Licencia Maternidad/Paternidad
+  VACATION_LEAVE        // Saldo de Vacaciones
+  COMMISSION            // Comisión de Servicio Externo
 }
 
 enum PeriodStatus {
@@ -284,21 +287,33 @@ model AuditLog {
 }
 
 model PermissionRequest {
-  id                String           @id @default(uuid())
-  userId            String
-  type              PermissionType   @default(PERSONAL_PERMIT)
-  reason            String           @db.Text
-  startDate         DateTime
-  endDate           DateTime
-  status            PermissionStatus @default(PENDING)
-  approvedBy        String?
-  employeeSignature String?          @db.Text
-  signedPdfBase64   String?          @db.Text
-  signatureCode     String?          @db.Text
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  id                    String           @id @default(uuid())
+  userId                String
+  type                  PermissionType   @default(PERSONAL_PERMIT_HOURS)
+  area                  String?          // Área del trabajador
+  reason                String           @db.Text
+  permitReasonCategory  String?          // HEALTH | PERSONAL_JUDICIAL | FAMILY | OTHER
+  overtimeCompensation  String?          // PAID_MONEY | COMPENSATED_REST (solo Horas Extras)
+  permitPayType         String?          // WITH_PAY | WITHOUT_PAY | SUBJECT_TO_RECOVERY (llenado por RRHH/Jefe)
+  recoveryDates         String?          @db.Text // Días/horas de recuperación si aplica
+  actualOvertimeStart   String?          // Control ejecución horas extras: hora real inicio
+  actualOvertimeEnd     String?          // Control ejecución horas extras: hora real salida
+  actualOvertimeSummary String?          // Total horas y minutos realizados
+  rejectionReason       String?          @db.Text // Motivo si RRHH/Jefe rechaza la solicitud
+  metadata              Json?            // Detalle estructurado del formato (total días, total horas/min, etc.)
+  startDate             DateTime
+  endDate               DateTime
+  status                PermissionStatus @default(PENDING)
+  approvedBy            String?
+  employeeSignature     String?          @db.Text
+  signedPdfBase64       String?          @db.Text
+  signatureCode         String?          @db.Text
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 model SstRecord {
