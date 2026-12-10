@@ -311,17 +311,29 @@ export default function PermissionsPage() {
   const inputClass =
     'w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-xs text-white placeholder:text-slate-500 focus:border-[#00BFA5] focus:outline-none';
 
-  // Renderizador del Documento Oficial Llenado según las 3 plantillas Word
+  // Renderizador fiel a los 3 formatos oficiales (SGC-7.5.R02, SGC-7.5.R03 y SGC-7.5.R04)
   const renderOfficialPapeletaDocument = (p: Permission) => {
     const startDt = new Date(p.startDate);
     const endDt = new Date(p.endDate);
     const createdDt = p.createdAt ? new Date(p.createdAt) : startDt;
     const empSigSrc = resolveSignatureImageSrc(p.employeeSignature);
 
-    const fmtDate = (d: Date) =>
-      d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const fmtParts = (d: Date) => ({
+      dd: d.toLocaleDateString('es-PE', { day: '2-digit' }),
+      mm: d.toLocaleDateString('es-PE', { month: '2-digit' }),
+      yyyy: d.toLocaleDateString('es-PE', { year: 'numeric' }),
+    });
+
     const fmtTime = (d: Date) =>
-      d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+      d.toLocaleTimeString('es-PE', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+    const createdParts = fmtParts(createdDt);
+    const startParts = fmtParts(startDt);
+    const endParts = fmtParts(endDt);
 
     const checkBox = (checked: boolean) => (
       <span className="inline-block font-mono font-bold mr-1.5">
@@ -335,282 +347,467 @@ export default function PermissionsPage() {
     const diffHours = Math.floor(diffTotalMin / 60);
     const diffMins = diffTotalMin % 60;
 
+    // Limpiar el prefijo automático "[Salud (...)] " si ya viene marcado en los checkboxes
+    const cleanReasonText = p.reason.replace(/^\[[^\]]+\]\s*/, '');
+
+    // Configuración exacta por tipo de formato (SGC-7.5.R02 / R03 / R04)
+    const docMeta =
+      p.type === 'OVERTIME_AUTH'
+        ? {
+            headerTitle: 'Formato - Papeleta de autorización horas extras',
+            docTitle: 'Papeleta de autorización de horas extras',
+            code: 'SGC-7.5.R04',
+            vigencia: '15/01/2026',
+            version: '001',
+            emision: '05/01/2026',
+          }
+        : p.type === 'PERSONAL_PERMIT_DAYS'
+        ? {
+            headerTitle: 'Formato - Papeleta de permiso personal',
+            docTitle: 'Papeleta de Permiso Personal',
+            code: 'SGC-7.5.R03',
+            vigencia: '01/12/2025',
+            version: '001',
+            emision: '15/11/2025',
+          }
+        : {
+            headerTitle: 'Formato - Papeleta de permiso personal',
+            docTitle: 'Papeleta de Permiso Personal',
+            code: 'SGC-7.5.R02',
+            vigencia: '01/12/2025',
+            version: '001',
+            emision: '15/11/2025',
+          };
+
     return (
       <div
         id="printable-papeleta"
-        className="bg-white text-slate-900 p-6 sm:p-8 rounded-lg border border-slate-300 shadow-inner text-xs space-y-4 font-sans"
+        className="bg-white text-black px-8 py-7 sm:px-12 sm:py-9 shadow-xl text-[12.5px] leading-relaxed font-sans select-text"
       >
-        {/* Encabezado Empresa + Título del Formato */}
-        <div className="border-b-2 border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-slate-600 uppercase">
-              HYPERION DIGITAL SECURITY S.A.C.
-            </p>
-            <h2 className="text-base font-extrabold text-slate-900 uppercase mt-0.5">
-              {p.type === 'OVERTIME_AUTH'
-                ? 'Papeleta de Autorización de Horas Extras'
-                : p.type === 'PERSONAL_PERMIT_DAYS'
-                ? 'Papeleta de Permiso Personal (Por Días)'
-                : 'Papeleta de Permiso Personal (Por Horas)'}
-            </h2>
-          </div>
-          <div className="text-right font-mono text-[11px]">
-            <p>
-              <strong>Fecha:</strong> {fmtDate(createdDt)}
-            </p>
-            <p className="mt-0.5">
-              <strong>Estado:</strong>{' '}
-              <span
-                className={`px-2 py-0.5 rounded font-bold ${
-                  p.status === 'APPROVED'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : p.status === 'REJECTED'
-                    ? 'bg-rose-100 text-rose-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
+        {/* TABLA DE ENCABEZADO SISTEMA DE GESTIÓN DE CALIDAD CON LOGO OFICIAL */}
+        <table className="w-full border-collapse border border-slate-500 text-center text-[10.5px] mb-7">
+          <tbody>
+            <tr>
+              {/* Logo de la Empresa (public/images/Logo2.png) */}
+              <td
+                rowSpan={3}
+                className="border border-slate-500 w-[24%] p-2 align-middle bg-white"
               >
-                {p.status === 'APPROVED'
-                  ? 'APROBADA'
-                  : p.status === 'REJECTED'
-                  ? 'RECHAZADA'
-                  : 'PENDIENTE'}
-              </span>
-            </p>
-          </div>
+                <div className="flex items-center justify-center">
+                  <img
+                    src="/images/Logo2.png"
+                    alt="Hyperion Digital Security"
+                    className="max-h-11 w-auto object-contain"
+                  />
+                </div>
+              </td>
+
+              {/* Título del Formato */}
+              <td
+                colSpan={3}
+                className="border border-slate-500 py-1.5 px-2 font-bold text-slate-700 text-[12px]"
+              >
+                {docMeta.headerTitle}
+              </td>
+
+              {/* Código */}
+              <td className="border border-slate-500 w-[21%] py-1 px-2 text-slate-600">
+                <div className="text-[9.5px]">Código</div>
+                <div className="font-bold text-[10px]">{docMeta.code}</div>
+              </td>
+            </tr>
+
+            <tr>
+              <td
+                colSpan={3}
+                className="border border-slate-500 py-1 px-2 font-bold text-slate-600 text-[10.5px]"
+              >
+                Sistema de Gestión de Calidad
+              </td>
+              <td className="border border-slate-500 py-1 px-2 font-bold text-slate-700 text-[10px]">
+                USO INTERNO
+              </td>
+            </tr>
+
+            <tr className="text-[9.5px] text-slate-600">
+              <td className="border border-slate-500 py-1 px-1.5">
+                <div>Fecha de Vigencia</div>
+                <div className="mt-0.5">{docMeta.vigencia}</div>
+              </td>
+              <td className="border border-slate-500 py-1 px-1.5">
+                <div>N° Versión</div>
+                <div className="mt-0.5">{docMeta.version}</div>
+              </td>
+              <td className="border border-slate-500 py-1 px-1.5">
+                <div>Fecha de Emisión</div>
+                <div className="mt-0.5">{docMeta.emision}</div>
+              </td>
+              <td className="border border-slate-500 py-1 px-1.5">
+                <div>Página</div>
+                <div className="mt-0.5">1 / 1</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* TÍTULO PRINCIPAL CENTRADO */}
+        <h2 className="text-center font-bold text-[16px] text-black mb-6">
+          {docMeta.docTitle}
+        </h2>
+
+        {/* FECHA */}
+        <div className="mb-5 font-bold text-black">
+          Fecha:{' '}
+          <span className="inline-block border-b border-black min-w-[36px] text-center font-normal">
+            {createdParts.dd}
+          </span>{' '}
+          /{' '}
+          <span className="inline-block border-b border-black min-w-[36px] text-center font-normal">
+            {createdParts.mm}
+          </span>{' '}
+          /{' '}
+          <span className="inline-block border-b border-black min-w-[52px] text-center font-normal">
+            {createdParts.yyyy}
+          </span>
         </div>
 
         {/* DATOS DEL TRABAJADOR / COLABORADOR */}
-        <div className="border border-slate-400 rounded p-3 space-y-2 bg-slate-50">
-          <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
-            {p.type === 'OVERTIME_AUTH' ? 'Datos del Trabajador' : 'Datos del Colaborador'}
-          </p>
-          <p>
-            <strong>Nombre:</strong> {p.user.name} {p.user.lastName}
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <p>
-              <strong>DNI:</strong> {p.user.dni}
-            </p>
-            <p>
-              <strong>Área:</strong> {p.area || p.user.jobTitle || 'No especificada'}
-            </p>
+        {p.type === 'OVERTIME_AUTH' ? (
+          <div className="mb-5 space-y-1.5">
+            <p className="font-bold uppercase text-black">DATOS DEL TRABAJADOR:</p>
+            <div>
+              <span className="font-bold">Nombre: </span>
+              <span className="inline-block border-b border-black min-w-[320px] sm:min-w-[410px] px-1">
+                {p.user.name} {p.user.lastName}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-x-6 gap-y-1.5">
+              <div>
+                <span className="font-bold">DNI: </span>
+                <span className="inline-block border-b border-black min-w-[140px] px-1">
+                  {p.user.dni}
+                </span>
+              </div>
+              <div>
+                <span className="font-bold">Área: </span>
+                <span className="inline-block border-b border-black min-w-[190px] sm:min-w-[230px] px-1">
+                  {p.area || p.user.jobTitle || ''}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mb-5 space-y-1.5">
+            <p className="font-bold uppercase text-black">DATOS DEL COLABORADOR</p>
+            <ul className="list-disc pl-6 space-y-1.5">
+              <li>
+                <span className="font-bold">Nombre: </span>
+                <span className="inline-block border-b border-black min-w-[300px] sm:min-w-[390px] px-1">
+                  {p.user.name} {p.user.lastName}
+                </span>
+              </li>
+              <li>
+                <span className="font-bold">DNI: </span>
+                <span className="inline-block border-b border-black min-w-[130px] px-1">
+                  {p.user.dni}
+                </span>
+                <span className="font-bold ml-4">Área: </span>
+                <span className="inline-block border-b border-black min-w-[170px] sm:min-w-[210px] px-1">
+                  {p.area || p.user.jobTitle || ''}
+                </span>
+              </li>
+            </ul>
+          </div>
+        )}
 
-        {/* CUERPO ESPECÍFICO SEGÚN FORMATO */}
+        {/* CUERPO ESPECÍFICO SEGÚN CADA UNO DE LOS 3 FORMATOS */}
         {p.type === 'OVERTIME_AUTH' ? (
           <>
-            <div className="border border-slate-400 rounded p-3 space-y-2">
-              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
-                Programación del Sobretiempo
+            {/* FORMATO 3: HORAS EXTRAS (SGC-7.5.R04) */}
+            <div className="mb-5 space-y-1">
+              <p className="font-bold uppercase text-black">
+                PROGRAMACIÓN DEL SOBRETIEMPO:
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <p>
-                  <strong>Fecha del sobretiempo:</strong> {fmtDate(startDt)}
-                </p>
-                <p>
-                  <strong>Hora de Inicio:</strong>{' '}
-                  {p.metadata?.startTimeStr || fmtTime(startDt)}
-                </p>
-                <p>
-                  <strong>Hora de Término:</strong>{' '}
-                  {p.metadata?.endTimeStr || fmtTime(endDt)}
-                </p>
+              <ul className="list-disc pl-6 space-y-1">
+                <li>
+                  <span className="font-bold">Fecha del sobretiempo: </span>
+                  <span className="inline-block border-b border-black min-w-[30px] text-center">
+                    {startParts.dd}
+                  </span>
+                  /
+                  <span className="inline-block border-b border-black min-w-[30px] text-center">
+                    {startParts.mm}
+                  </span>
+                  /
+                  <span className="inline-block border-b border-black min-w-[44px] text-center">
+                    {startParts.yyyy}
+                  </span>
+                </li>
+                <li>
+                  <span className="font-bold">Hora de Inicio: </span>
+                  <span className="inline-block border-b border-black min-w-[140px] px-1">
+                    {p.metadata?.startTimeStr || fmtTime(startDt)}
+                  </span>
+                </li>
+                <li>
+                  <span className="font-bold">Hora de Término: </span>
+                  <span className="inline-block border-b border-black min-w-[140px] px-1">
+                    {p.metadata?.endTimeStr || fmtTime(endDt)}
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="mb-5 space-y-1">
+              <p className="font-bold uppercase text-black">
+                JUSTIFICACIÓN DEL TRABAJO:
+              </p>
+              <p className="font-bold text-black">Motivo/Tarea a realizar:</p>
+              <div className="border-b border-black min-h-[22px] pt-0.5 px-1">
+                {cleanReasonText}
               </div>
+              <div className="border-b border-black min-h-[20px]" />
             </div>
 
-            <div className="border border-slate-400 rounded p-3 space-y-1.5">
-              <p className="font-bold uppercase text-[11px] text-slate-700">
-                Justificación del Trabajo
+            <div className="mb-5 space-y-1">
+              <p className="font-bold uppercase text-black">
+                DESTINO DEL SOBRETIEMPO (Marcar con una X)
               </p>
-              <p className="text-slate-800 whitespace-pre-wrap">
-                <strong>Motivo / Tarea a realizar:</strong> {p.reason}
-              </p>
+              <ul className="list-disc pl-6 space-y-1">
+                <li className="font-bold">
+                  {checkBox(p.overtimeCompensation !== 'COMPENSATED_REST')}
+                  Serán pagadas en dinero
+                </li>
+                <li className="font-bold">
+                  {checkBox(p.overtimeCompensation === 'COMPENSATED_REST')}
+                  Serán compensadas con descanso
+                </li>
+              </ul>
+              <div className="border-b border-slate-400 pt-2 mx-4" />
             </div>
 
-            <div className="border border-slate-400 rounded p-3 space-y-1.5">
-              <p className="font-bold uppercase text-[11px] text-slate-700">
-                Destino del Sobretiempo
+            <div className="mb-6 space-y-1">
+              <p className="font-bold text-black">
+                CONTROL DE EJECUCIÓN (Llenar al finalizar la jornada)
               </p>
-              <p>
-                {checkBox(p.overtimeCompensation !== 'COMPENSATED_REST')}
-                Serán pagadas en dinero
-              </p>
-              <p>
-                {checkBox(p.overtimeCompensation === 'COMPENSATED_REST')}
-                Serán compensadas con descanso
-              </p>
-            </div>
-
-            <div className="border border-slate-400 rounded p-3 space-y-2 bg-slate-50">
-              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
-                Control de Ejecución (Llenar al finalizar la jornada)
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <p>
-                  <strong>Hora real de ingreso al sobretiempo:</strong>{' '}
-                  {p.actualOvertimeStart || '_________________'}
-                </p>
-                <p>
-                  <strong>Hora real de salida del sobretiempo:</strong>{' '}
-                  {p.actualOvertimeEnd || '_________________'}
-                </p>
-              </div>
-              <p>
-                <strong>TOTAL HORAS REALIZADAS:</strong>{' '}
-                {p.actualOvertimeSummary || '________ horas con ________ minutos.'}
-              </p>
+              <ul className="list-disc pl-6 space-y-1">
+                <li>
+                  <span className="font-bold">
+                    Hora real de ingreso al sobretiempo:{' '}
+                  </span>
+                  <span className="inline-block border-b border-black min-w-[130px] px-1">
+                    {p.actualOvertimeStart || ''}
+                  </span>
+                </li>
+                <li>
+                  <span className="font-bold">
+                    Hora real de salida del sobretiempo:{' '}
+                  </span>
+                  <span className="inline-block border-b border-black min-w-[130px] px-1">
+                    {p.actualOvertimeEnd || ''}
+                  </span>
+                </li>
+                <li>
+                  <span className="font-bold">TOTAL HORAS REALIZADAS: </span>
+                  <span className="inline-block border-b border-black min-w-[180px] px-1">
+                    {p.actualOvertimeSummary || '        horas con        minutos.'}
+                  </span>
+                </li>
+              </ul>
             </div>
           </>
         ) : (
           <>
-            {/* DETALLE DEL PERMISO (POR DÍAS O POR HORAS) */}
-            <div className="border border-slate-400 rounded p-3 space-y-2">
-              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
-                Detalle del Permiso
-              </p>
+            {/* FORMATO 1 (POR DÍAS - SGC-7.5.R03) O FORMATO 2 (POR HORAS - SGC-7.5.R02) */}
+            <div className="mb-5 space-y-1">
+              <p className="font-bold uppercase text-black">DETALLE DEL PERMISO</p>
               {p.type === 'PERSONAL_PERMIT_DAYS' ? (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <p>
-                      <strong>Fecha que inicia permiso:</strong> {fmtDate(startDt)}
-                    </p>
-                    <p>
-                      <strong>Fecha que finaliza permiso:</strong> {fmtDate(endDt)}
-                    </p>
-                  </div>
-                  <p>
-                    <strong>Total de días:</strong>{' '}
-                    {p.metadata?.totalDays ?? diffDays} día(s)
-                  </p>
-                </>
+                <ul className="list-disc pl-6 space-y-1">
+                  <li>
+                    <span className="font-bold">Fecha que inicia permiso: </span>
+                    <span className="inline-block border-b border-black min-w-[30px] text-center">
+                      {startParts.dd}
+                    </span>
+                    /
+                    <span className="inline-block border-b border-black min-w-[30px] text-center">
+                      {startParts.mm}
+                    </span>
+                    /
+                    <span className="inline-block border-b border-black min-w-[44px] text-center">
+                      {startParts.yyyy}
+                    </span>
+                  </li>
+                  <li>
+                    <span className="font-bold">Fecha que finaliza permiso: </span>
+                    <span className="inline-block border-b border-black min-w-[30px] text-center">
+                      {endParts.dd}
+                    </span>
+                    /
+                    <span className="inline-block border-b border-black min-w-[30px] text-center">
+                      {endParts.mm}
+                    </span>
+                    /
+                    <span className="inline-block border-b border-black min-w-[44px] text-center">
+                      {endParts.yyyy}
+                    </span>
+                  </li>
+                  <li>
+                    <span className="font-bold">Total de días: </span>
+                    <span className="inline-block border-b border-black min-w-[160px] px-1">
+                      {p.metadata?.totalDays ?? diffDays} día(s)
+                    </span>
+                  </li>
+                </ul>
               ) : (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <p>
-                      <strong>Fecha del permiso:</strong> {fmtDate(startDt)}
-                    </p>
-                    <p>
-                      <strong>Hora de salida:</strong>{' '}
+                <ul className="list-disc pl-6 space-y-1">
+                  <li>
+                    <span className="font-bold">Fecha del permiso: </span>
+                    <span className="inline-block border-b border-black min-w-[30px] text-center">
+                      {startParts.dd}
+                    </span>
+                    /
+                    <span className="inline-block border-b border-black min-w-[30px] text-center">
+                      {startParts.mm}
+                    </span>
+                    /
+                    <span className="inline-block border-b border-black min-w-[44px] text-center">
+                      {startParts.yyyy}
+                    </span>
+                  </li>
+                  <li>
+                    <span className="font-bold">Hora de salida: </span>
+                    <span className="inline-block border-b border-black min-w-[110px] px-1">
                       {p.metadata?.exitTimeStr || fmtTime(startDt)}
-                    </p>
-                    <p>
-                      <strong>Hora de retorno:</strong>{' '}
+                    </span>
+                    <span className="font-bold ml-4">Hora de retorno: </span>
+                    <span className="inline-block border-b border-black min-w-[110px] px-1">
                       {p.metadata?.returnTimeStr || fmtTime(endDt)}
-                    </p>
-                  </div>
-                  <p>
-                    <strong>Total horas/minutos:</strong>{' '}
-                    {p.metadata?.durationText || `${diffHours} hora(s) con ${diffMins} minuto(s)`}
-                  </p>
-                </>
+                    </span>
+                  </li>
+                  <li>
+                    <span className="font-bold">Total horas/minutos: </span>
+                    <span className="inline-block border-b border-black min-w-[190px] px-1">
+                      {p.metadata?.durationText ||
+                        `${diffHours} hora(s) con ${diffMins} minuto(s)`}
+                    </span>
+                  </li>
+                </ul>
               )}
             </div>
 
             {/* MOTIVO DEL PERMISO */}
-            <div className="border border-slate-400 rounded p-3 space-y-1.5">
-              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
-                Motivo del Permiso
-              </p>
-              <p>
-                {checkBox(p.permitReasonCategory === 'HEALTH')}
-                Salud (Cita médica / Emergencia)
-              </p>
-              <p>
-                {checkBox(p.permitReasonCategory === 'PERSONAL_JUDICIAL')}
-                Trámites Personales / Judiciales
-              </p>
-              <p>
-                {checkBox(p.permitReasonCategory === 'FAMILY')}
-                Temas Familiares
-              </p>
-              <p>
-                {checkBox(
-                  p.permitReasonCategory === 'OTHER' || !p.permitReasonCategory
-                )}
-                Otros / Sustento: <span className="underline">{p.reason}</span>
-              </p>
+            <div className="mb-5 space-y-1">
+              <p className="font-bold uppercase text-black">MOTIVO DEL PERMISO</p>
+              <div className="space-y-1 pl-1">
+                <p>
+                  {checkBox(p.permitReasonCategory === 'HEALTH')}
+                  Salud (Cita médica/Emergencia)
+                </p>
+                <p>
+                  {checkBox(p.permitReasonCategory === 'PERSONAL_JUDICIAL')}
+                  Trámites Personales / Judiciales
+                </p>
+                <p>
+                  {checkBox(p.permitReasonCategory === 'FAMILY')}
+                  Temas Familiares
+                </p>
+                <p>
+                  {checkBox(
+                    p.permitReasonCategory === 'OTHER' || !p.permitReasonCategory
+                  )}
+                  Otros:{' '}
+                  <span className="inline-block border-b border-black min-w-[320px] px-1">
+                    {cleanReasonText}
+                  </span>
+                </p>
+              </div>
             </div>
 
-            {/* TIPO DE PERMISO (A MARCAR POR RR.HH. / JEFE) */}
-            <div className="border border-slate-400 rounded p-3 space-y-1.5 bg-slate-50">
-              <p className="font-bold uppercase text-[11px] text-slate-700 border-b border-slate-300 pb-1">
-                Tipo de Permiso (A marcar por RR.HH. / Jefe)
+            {/* TIPO DE PERMISO (A MARCAR POR RR.HH./JEFE) */}
+            <div className="mb-6 space-y-1">
+              <p className="font-bold uppercase text-black">
+                TIPO DE PERMISO (A marcar por RR.HH./Jefe)
               </p>
-              <p>
-                {checkBox(p.permitPayType === 'WITH_PAY')}
-                <strong>Con goce de haber</strong> (Pagado / Licencia legal)
-              </p>
-              <p>
-                {checkBox(p.permitPayType === 'WITHOUT_PAY')}
-                <strong>Sin goce de haber</strong> (Sujeto a descuento)
-              </p>
-              <p>
-                {checkBox(p.permitPayType === 'SUBJECT_TO_RECOVERY')}
-                <strong>Sujeto a recuperación</strong> (Se recuperan las horas el/los días:{' '}
-                <span className="underline">
-                  {p.recoveryDates || '_______________________'}
-                </span>
-                )
-              </p>
+              <div className="space-y-1 pl-1">
+                <p>
+                  {checkBox(p.permitPayType === 'WITH_PAY')}
+                  <span className="font-bold">Con goce de haber</span> (Pagado / Licencia legal)
+                </p>
+                <p>
+                  {checkBox(p.permitPayType === 'WITHOUT_PAY')}
+                  <span className="font-bold">Sin goce de haber</span> (Sujeto a descuento)
+                </p>
+                <p>
+                  {checkBox(p.permitPayType === 'SUBJECT_TO_RECOVERY')}
+                  <span className="font-bold">Sujeto a recuperación</span> (Se recuperan las horas el/los días:{' '}
+                  <span className="inline-block border-b border-black min-w-[150px] px-1">
+                    {p.recoveryDates || ''}
+                  </span>
+                  )
+                </p>
+              </div>
             </div>
           </>
         )}
 
-        {/* Si fue RECHAZADA, mostrar motivo */}
+        {/* SI FUE RECHAZADA, MOSTRAR MOTIVO */}
         {p.status === 'REJECTED' && (
-          <div className="border border-rose-400 bg-rose-50 text-rose-900 rounded p-3">
+          <div className="mb-5 border-l-4 border-rose-600 bg-rose-50 px-3 py-2 text-rose-900">
             <p className="font-bold uppercase text-[11px]">Solicitud Rechazada</p>
-            <p className="mt-0.5">
+            <p>
               <strong>Motivo:</strong> {p.rejectionReason || 'No especificado'}
             </p>
           </div>
         )}
 
-        {/* PIE DE FIRMAS (EMPLEADO / JEFE DIRECTO / RRHH) */}
-        <div className="grid grid-cols-3 gap-4 pt-6 text-center text-[11px]">
-          <div className="flex flex-col items-center justify-end">
-            <div className="h-16 flex items-center justify-center mb-1">
+        {/* DISPOSICIÓN DE FIRMAS IGUAL A PLANTILLA WORD */}
+        <div className="pt-4 space-y-8 text-center font-bold text-black text-[12px]">
+          <div className="flex flex-col items-center">
+            <div className="h-14 flex items-end justify-center mb-1">
               {empSigSrc ? (
                 <img
                   src={empSigSrc}
-                  alt="Firma Empleado"
+                  alt="Firma del Empleado"
                   className="max-h-14 object-contain"
                 />
               ) : (
-                <span className="text-[10px] text-slate-400 italic">
-                  {p.employeeSignature ? 'Firmado digitalmente' : 'Sin firma'}
+                <span className="text-[10px] font-normal text-slate-400 italic">
+                  {p.employeeSignature ? 'Firmado digitalmente' : ''}
                 </span>
               )}
             </div>
-            <div className="w-full border-t border-slate-800 pt-1 font-bold">
+            <div className="w-60 border-t border-black pt-1">
               Firma del Empleado
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-end">
-            <div className="h-16 flex items-center justify-center mb-1">
-              {p.status === 'APPROVED' && (
-                <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
-                  APROBADO ({p.approvedBy || 'Jefatura'})
-                </span>
-              )}
+          <div className="flex items-end justify-between px-4 sm:px-8">
+            <div className="flex flex-col items-center">
+              <div className="h-12 flex items-end justify-center mb-1">
+                {p.status === 'APPROVED' && (
+                  <span className="text-[10px] font-semibold text-emerald-800 border border-emerald-700 px-2 py-0.5 rounded">
+                    APROBADO ({p.approvedBy || 'Jefatura'})
+                  </span>
+                )}
+              </div>
+              <div className="w-52 border-t border-black pt-1">
+                Firma del Jefe Directo
+              </div>
             </div>
-            <div className="w-full border-t border-slate-800 pt-1 font-bold">
-              Firma del Jefe Directo
-            </div>
-          </div>
 
-          <div className="flex flex-col items-center justify-end">
-            <div className="h-16 flex items-center justify-center mb-1">
-              {p.status === 'APPROVED' && (
-                <span className="text-[10px] font-mono text-blue-800">
-                  {p.signatureCode ? `Cód: ${p.signatureCode.slice(0, 12)}` : 'Validado RR.HH.'}
-                </span>
-              )}
-            </div>
-            <div className="w-full border-t border-slate-800 pt-1 font-bold">
-              Firma de RRHH
+            <div className="flex flex-col items-center">
+              <div className="h-12 flex items-end justify-center mb-1">
+                {p.status === 'APPROVED' && (
+                  <span className="text-[10px] font-mono font-normal text-blue-900">
+                    {p.signatureCode
+                      ? `Validado: ${p.signatureCode.slice(0, 12)}`
+                      : 'Validado RR.HH.'}
+                  </span>
+                )}
+              </div>
+              <div className="w-52 border-t border-black pt-1">
+                Firma de RRHH
+              </div>
             </div>
           </div>
         </div>
