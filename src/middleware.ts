@@ -32,7 +32,7 @@ export async function middleware(req: NextRequest) {
     return applyCorsHeaders(new NextResponse(null, { status: 204 }), origin);
   }
 
-  // 2. Rutas públicas de API usadas por la App Móvil / Web (Login, Recuperación, Perfil/Firma, Marcaciones, Tareo SUNAFIL, Domicilios)
+  // 2. Rutas públicas de API usadas por la App Móvil / Web (Login, Recuperación, Perfil/Firma, Marcaciones, Tareo SUNAFIL, Domicilios, Papeletas Móvil)
   const isPublicMobileApi =
     pathname.startsWith('/api/v1/auth/') ||
     pathname.startsWith('/api/v1/attendance') ||
@@ -40,6 +40,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/v1/users/') ||
     pathname.startsWith('/api/v1/biometric/') ||
     pathname.startsWith('/api/v1/reports/attendance-sheet') ||
+    pathname.startsWith('/api/v1/permissions') ||
     (pathname === '/api/v1/hr/permissions' && method === 'POST');
 
   if (isPublicMobileApi) {

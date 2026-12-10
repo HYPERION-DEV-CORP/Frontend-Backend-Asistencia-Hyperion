@@ -41,20 +41,23 @@ function getDatesInRange(start: Date, end: Date, workStartHour = 9, workStartMin
   return dates;
 }
 
-// 1. OBTENER SOLICITUDES (GLOBAL PARA RR.HH. O FILTRADO POR userId PARA APP MÓVIL)
+// 1. OBTENER SOLICITUDES DE PAPELETAS DEL TRABAJADOR (APP MÓVIL)
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
+    const userId = searchParams.get('userId')?.trim();
 
-    const whereClause = userId
-      ? {
-          OR: [{ userId }, { user: { dni: userId } }],
-        }
-      : {};
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'El parámetro userId es obligatorio para consultar solicitudes.' },
+        { status: 400 }
+      );
+    }
 
     const permissions = await prisma.permissionRequest.findMany({
-      where: whereClause,
+      where: {
+        OR: [{ userId }, { user: { dni: userId } }],
+      },
       include: {
         user: {
           select: {
@@ -71,7 +74,11 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ success: true, permissions });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Error al obtener papeletas del trabajador:', error);
+    return NextResponse.json(
+      { error: error.message || 'Error interno al consultar papeletas.' },
+      { status: 500 }
+    );
   }
 }
 
@@ -102,12 +109,20 @@ export async function POST(req: NextRequest) {
     const user = await prisma.user.findFirst({
       where: { OR: [{ id: userId }, { dni: userId }] },
     });
+
     if (!user) {
       return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404 });
     }
 
     const parsedStart = new Date(startDate);
     const parsedEnd = new Date(endDate);
+
+    if (isNaN(parsedStart.getTime()) || isNaN(parsedEnd.getTime())) {
+      return NextResponse.json(
+        { error: 'Las fechas proporcionadas no tienen un formato válido.' },
+        { status: 400 }
+      );
+    }
 
     await assertPeriodIsOpen(parsedStart, user.companyId);
     await assertPeriodIsOpen(parsedEnd, user.companyId);
@@ -127,29 +142,41 @@ export async function POST(req: NextRequest) {
         employeeSignature: signatureBase64 || user.signatureBase64 || null,
       },
       include: {
-        user: { select: { id: true, name: true, lastName: true, dni: true, jobTitle: true } },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            lastName: true,
+            dni: true,
+            jobTitle: true,
+          },
+        },
       },
     });
 
     if (newPermission.employeeSignature) {
-      const isBiometric = newPermission.employeeSignature === 'BIOMETRIC_FINGERPRINT_VERIFIED';
+      const isBiometric =
+        newPermission.employeeSignature === 'BIOMETRIC_FINGERPRINT_VERIFIED';
 
       await prisma.auditLog.create({
         data: {
           performedById: user.id,
           entity: 'PERMISSION_REQUEST',
           entityId: newPermission.id,
-          action: isBiometric ? 'BIOMETRIC_FINGERPRINT_SIGNATURE' : 'EMPLOYEE_DIGITAL_SIGNATURE',
+          action: isBiometric
+            ? 'BIOMETRIC_FINGERPRINT_SIGNATURE'
+            : 'EMPLOYEE_DIGITAL_SIGNATURE',
           newValue: 'SIGNED',
-          reason: `Solicitud [${newPermission.type}] registrada con firma digital del trabajador`,
+          reason: `Solicitud [${newPermission.type}] registrada desde la app móvil con firma digital`,
         },
       });
     }
 
-    return NextResponse.json({ success: true, permission: newPermission });
+    return NextResponse.json({ success: true, permission: newPermission }, { status: 201 });
   } catch (error: any) {
+    console.error('Error al crear papeleta desde móvil:', error);
     return NextResponse.json(
-      { error: error.message },
+      { error: error.message || 'Error interno al registrar la solicitud.' },
       { status: error.message?.includes('cerrado') ? 409 : 500 }
     );
   }
