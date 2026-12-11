@@ -144,6 +144,16 @@ export class CamercloudService {
 
     const activeCertCode = (customCertificateCode || this.defaultCertificateCode).trim();
 
+    const signedAtLima = new Date().toLocaleString('es-PE', {
+      timeZone: 'America/Lima',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
     const signaturePayload = {
       certificateCode: activeCertCode,
       signatureConfigurations: [
@@ -159,11 +169,11 @@ export class CamercloudService {
           padesConfiguration: {
             stamper: {
               page: 1,
-              type: 'QR',
-              xAxis: 345,
+              type: 'TEXT',
+              xAxis: 325,
               yAxis: 705,
-              textLine1: 'Firmado Digitalmente - RR.HH.',
-              textLine2: 'Camercloud PAdES-B / SUNAFIL',
+              textLine1: `Firmado Digitalmente - RR.HH. | ${signedAtLima}`,
+              textLine2: 'Camercloud PAdES-B / Validez SUNAFIL',
             },
           },
         },
