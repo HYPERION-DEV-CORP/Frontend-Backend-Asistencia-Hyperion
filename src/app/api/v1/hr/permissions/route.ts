@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// 3. APROBAR O RECHAZAR PAPELETA + FIRMA DIGITAL + IMPACTO EN ASISTENCIA
+// 3. APROBAR O RECHAZAR PAPELETA + FIRMA DIGITAL CAMERCLOUD + IMPACTO EN ASISTENCIA
 export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
@@ -208,31 +208,44 @@ export async function PUT(req: NextRequest) {
     let signatureCodeResult: string | null = null;
 
     if (status === 'APPROVED') {
-      const payLabel =
-        permission.type === 'OVERTIME_AUTH'
-          ? permission.overtimeCompensation === 'COMPENSATED_REST'
-            ? 'COMPENSADAS CON DESCANSO'
-            : 'PAGADAS EN DINERO'
-          : resolvedPayType === 'WITH_PAY'
-          ? 'CON GOCE DE HABER'
-          : resolvedPayType === 'SUBJECT_TO_RECOVERY'
-          ? `SUJETO A RECUPERACIÓN (${recoveryDates || 'Por definir'})`
-          : 'SIN GOCE DE HABER';
+      const adminUser = adminId
+        ? await prisma.user.findUnique({ where: { id: adminId } })
+        : null;
 
       const pdfBase64 = await generatePermissionPdfBase64({
         id: permission.id,
         userName: `${permission.user.name} ${permission.user.lastName}`,
         userDni: permission.user.dni,
+        area: permission.area || permission.user.jobTitle || '',
         type: permission.type,
-        reason: `${permission.reason} (${payLabel})`,
+        reason: permission.reason,
+        permitReasonCategory: permission.permitReasonCategory,
+        overtimeCompensation: permission.overtimeCompensation,
+        permitPayType: permission.type !== 'OVERTIME_AUTH' ? resolvedPayType : null,
+        recoveryDates: recoveryDates || null,
+        actualOvertimeStart: actualOvertimeStart || null,
+        actualOvertimeEnd: actualOvertimeEnd || null,
+        actualOvertimeSummary: actualOvertimeSummary || null,
+        metadata: (permission.metadata as Record<string, any>) || null,
         startDate: permission.startDate.toISOString(),
         endDate: permission.endDate.toISOString(),
+        createdAt: permission.createdAt.toISOString(),
+        approvedBy: approvedBy || adminId || 'RRHH / Jefe Directo',
         employeeSignatureBase64: permission.employeeSignature,
+        directBossSignatureBase64:
+          permission.user.company?.directBossSignature ||
+          adminUser?.signatureBase64 ||
+          null,
+        hrManagerSignatureBase64:
+          permission.user.company?.hrManagerSignature ||
+          adminUser?.signatureBase64 ||
+          null,
       });
 
       const { signedPdfBase64, signatureCode } = await CamercloudService.signPdfDocument(
         pdfBase64,
-        `Papeleta_${permission.type}_${permission.user.dni}_${permission.id}.pdf`
+        `Papeleta_${permission.type}_${permission.user.dni}_${permission.id}.pdf`,
+        permission.user.company?.camercloudCertCode
       );
 
       signedPdfBase64Result = `data:application/pdf;base64,${signedPdfBase64}`;

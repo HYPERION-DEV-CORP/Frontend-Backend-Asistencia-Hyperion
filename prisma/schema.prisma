@@ -90,6 +90,16 @@ model Company {
   payrollPeriods      PayrollPeriod[]
   authorizedLocations AuthorizedLocation[]
 
+  // CONFIGURACIÓN DE FIRMAS DIGITALES DESATENDIDAS (CAMERCLOUD + RÚBRICAS)
+  camercloudCertCode   String? @default("682ef07a0fff4a6a897d7537b5452ee7")
+  directBossName       String? // Nombre completo del Jefe Directo por defecto
+  directBossTitle      String? @default("Jefe Directo / Operaciones")
+  directBossSignature  String? @db.Text // Rúbrica visual PNG Base64 del Jefe Directo
+  hrManagerName        String? // Nombre completo del Responsable de RR.HH.
+  hrManagerTitle       String? @default("Jefe de Recursos Humanos")
+  hrManagerSignature   String? @db.Text // Rúbrica visual PNG Base64 de RR.HH.
+  autoSignOnApproval   Boolean @default(true)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -151,6 +161,7 @@ model User {
   payrollPolicy   PayrollPolicy? @relation(fields: [payrollPolicyId], references: [id])
 
   signatureBase64     String?   @db.Text // Firma configurada en el perfil de la app móvil (marcación diaria)
+  signerRoleLabel      String? // Ej: "Jefe Directo" | "Jefe de Recursos Humanos"
   signatureUrl        String?   // Campo existente para firma
   avatarUrl           String?   @db.Text // Foto de perfil del trabajador (Base64 comprimido o URL)
   boundDeviceId       String?   @unique  // ID único del dispositivo vinculado en Producción

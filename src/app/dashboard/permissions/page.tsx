@@ -15,6 +15,7 @@ import {
   AlertCircle,
   Printer,
   FileSpreadsheet,
+  Edit3,
 } from 'lucide-react';
 
 interface Permission {
@@ -55,6 +56,16 @@ interface UserOption {
   dni: string;
 }
 
+const calcHoursAndMinutes = (startHHMM?: string | null, endHHMM?: string | null) => {
+  if (!startHHMM || !endHHMM) return null;
+  const [sh, sm] = startHHMM.split(':').map(Number);
+  const [eh, em] = endHHMM.split(':').map(Number);
+  if ([sh, sm, eh, em].some((n) => isNaN(n))) return null;
+  const diff = eh * 60 + em - (sh * 60 + sm);
+  if (diff <= 0) return null;
+  return `${Math.floor(diff / 60)} hora(s) con ${diff % 60} minuto(s)`;
+};
+
 export default function PermissionsPage() {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
@@ -67,8 +78,9 @@ export default function PermissionsPage() {
   // Modal de Vista Previa del Formato Oficial Llenado
   const [previewPermission, setPreviewPermission] = useState<Permission | null>(null);
 
-  // Modal de Aprobación con opciones según formato
+  // Modal de Aprobación / Edición de Control RR.HH.
   const [approveTarget, setApproveTarget] = useState<Permission | null>(null);
+  const [isEditingApproved, setIsEditingApproved] = useState(false);
   const [permitPayType, setPermitPayType] = useState<'WITH_PAY' | 'WITHOUT_PAY' | 'SUBJECT_TO_RECOVERY'>('WITH_PAY');
   const [recoveryDates, setRecoveryDates] = useState('');
   const [actualOvertimeStart, setActualOvertimeStart] = useState('');
@@ -115,13 +127,43 @@ export default function PermissionsPage() {
     loadData();
   }, []);
 
-  const openApproveModal = (perm: Permission) => {
+  const openApproveModal = (perm: Permission, editingExisting = false) => {
     setApproveTarget(perm);
-    setPermitPayType('WITH_PAY');
-    setRecoveryDates('');
-    setActualOvertimeStart(perm.metadata?.startTimeStr || '');
-    setActualOvertimeEnd(perm.metadata?.endTimeStr || '');
-    setActualOvertimeSummary(perm.metadata?.durationText || '');
+    setIsEditingApproved(editingExisting);
+
+    const initialPayType =
+      perm.permitPayType === 'WITHOUT_PAY' ||
+      perm.permitPayType === 'SUBJECT_TO_RECOVERY' ||
+      perm.permitPayType === 'WITH_PAY'
+        ? perm.permitPayType
+        : 'WITH_PAY';
+
+    setPermitPayType(initialPayType);
+    setRecoveryDates(perm.recoveryDates || '');
+
+    const startVal = perm.actualOvertimeStart || perm.metadata?.startTimeStr || '';
+    const endVal = perm.actualOvertimeEnd || perm.metadata?.endTimeStr || '';
+    const computedSummary =
+      perm.actualOvertimeSummary ||
+      calcHoursAndMinutes(startVal, endVal) ||
+      perm.metadata?.durationText ||
+      '';
+
+    setActualOvertimeStart(startVal);
+    setActualOvertimeEnd(endVal);
+    setActualOvertimeSummary(computedSummary);
+  };
+
+  const handleOvertimeStartChange = (newStart: string) => {
+    setActualOvertimeStart(newStart);
+    const calc = calcHoursAndMinutes(newStart, actualOvertimeEnd);
+    if (calc) setActualOvertimeSummary(calc);
+  };
+
+  const handleOvertimeEndChange = (newEnd: string) => {
+    setActualOvertimeEnd(newEnd);
+    const calc = calcHoursAndMinutes(actualOvertimeStart, newEnd);
+    if (calc) setActualOvertimeSummary(calc);
   };
 
   const openRejectModal = (perm: Permission) => {
@@ -133,7 +175,7 @@ export default function PermissionsPage() {
     e.preventDefault();
     if (!approveTarget) return;
 
-    if (permitPayType === 'SUBJECT_TO_RECOVERY' && !recoveryDates.trim()) {
+    if (approveTarget.type !== 'OVERTIME_AUTH' && permitPayType === 'SUBJECT_TO_RECOVERY' && !recoveryDates.trim()) {
       alert('Indique el/los días u horas en que se recuperará el permiso.');
       return;
     }
@@ -146,6 +188,13 @@ export default function PermissionsPage() {
       return;
     }
 
+    const finalOvertimeSummary =
+      approveTarget.type === 'OVERTIME_AUTH'
+        ? actualOvertimeSummary.trim() ||
+          calcHoursAndMinutes(actualOvertimeStart, actualOvertimeEnd) ||
+          ''
+        : null;
+
     setProcessingId(approveTarget.id);
     try {
       const res = await fetch('/api/v1/hr/permissions', {
@@ -155,16 +204,16 @@ export default function PermissionsPage() {
           requestId: approveTarget.id,
           status: 'APPROVED',
           adminId: admin.id,
-          approvedBy: admin.name || 'RRHH / Jefe Directo',
+          approvedBy: approveTarget.approvedBy || admin.name || 'RRHH / Jefe Directo',
           isPaidPermit: permitPayType !== 'WITHOUT_PAY',
           permitPayType,
           recoveryDates: permitPayType === 'SUBJECT_TO_RECOVERY' ? recoveryDates.trim() : null,
           actualOvertimeStart:
-            approveTarget.type === 'OVERTIME_AUTH' ? actualOvertimeStart.trim() : null,
+            approveTarget.type === 'OVERTIME_AUTH' ? actualOvertimeStart.trim() || null : null,
           actualOvertimeEnd:
-            approveTarget.type === 'OVERTIME_AUTH' ? actualOvertimeEnd.trim() : null,
+            approveTarget.type === 'OVERTIME_AUTH' ? actualOvertimeEnd.trim() || null : null,
           actualOvertimeSummary:
-            approveTarget.type === 'OVERTIME_AUTH' ? actualOvertimeSummary.trim() : null,
+            approveTarget.type === 'OVERTIME_AUTH' ? finalOvertimeSummary || null : null,
         }),
       });
 
@@ -172,10 +221,14 @@ export default function PermissionsPage() {
 
       if (res.ok) {
         setApproveTarget(null);
-        alert('Papeleta aprobada, firmada digitalmente y actualizada correctamente.');
+        alert(
+          isEditingApproved
+            ? 'Datos de control de RR.HH. / Jefatura actualizados en la papeleta.'
+            : 'Papeleta aprobada, firmada digitalmente y actualizada correctamente.'
+        );
         loadData();
       } else {
-        alert(data.error || 'Error al aprobar la papeleta.');
+        alert(data.error || 'Error al procesar la papeleta.');
       }
     } catch {
       alert('Error de comunicación con el servidor.');
@@ -350,6 +403,19 @@ export default function PermissionsPage() {
     // Limpiar el prefijo automático "[Salud (...)] " si ya viene marcado en los checkboxes
     const cleanReasonText = p.reason.replace(/^\[[^\]]+\]\s*/, '');
 
+    // Cálculo de horas y minutos realizados en Horas Extras (si se ingresó ingreso y salida real)
+    const computedActualOvertime =
+      p.actualOvertimeSummary ||
+      calcHoursAndMinutes(p.actualOvertimeStart, p.actualOvertimeEnd);
+
+    const programmedOvertimeDuration =
+      p.metadata?.durationText ||
+      calcHoursAndMinutes(
+        p.metadata?.startTimeStr || fmtTime(startDt),
+        p.metadata?.endTimeStr || fmtTime(endDt)
+      ) ||
+      `${diffHours} hora(s) con ${diffMins} minuto(s)`;
+
     // Configuración exacta por tipo de formato (SGC-7.5.R02 / R03 / R04)
     const docMeta =
       p.type === 'OVERTIME_AUTH'
@@ -379,6 +445,9 @@ export default function PermissionsPage() {
             emision: '15/11/2025',
           };
 
+    const isOtherCategory =
+      p.permitReasonCategory === 'OTHER' || !p.permitReasonCategory;
+
     return (
       <div
         id="printable-papeleta"
@@ -388,7 +457,6 @@ export default function PermissionsPage() {
         <table className="w-full border-collapse border border-slate-500 text-center text-[10.5px] mb-7">
           <tbody>
             <tr>
-              {/* Logo de la Empresa (public/images/Logo2.png) */}
               <td
                 rowSpan={3}
                 className="border border-slate-500 w-[24%] p-2 align-middle bg-white"
@@ -402,7 +470,6 @@ export default function PermissionsPage() {
                 </div>
               </td>
 
-              {/* Título del Formato */}
               <td
                 colSpan={3}
                 className="border border-slate-500 py-1.5 px-2 font-bold text-slate-700 text-[12px]"
@@ -410,7 +477,6 @@ export default function PermissionsPage() {
                 {docMeta.headerTitle}
               </td>
 
-              {/* Código */}
               <td className="border border-slate-500 w-[21%] py-1 px-2 text-slate-600">
                 <div className="text-[9.5px]">Código</div>
                 <div className="font-bold text-[10px]">{docMeta.code}</div>
@@ -545,14 +611,17 @@ export default function PermissionsPage() {
                 </li>
                 <li>
                   <span className="font-bold">Hora de Inicio: </span>
-                  <span className="inline-block border-b border-black min-w-[140px] px-1">
+                  <span className="inline-block border-b border-black min-w-[120px] px-1">
                     {p.metadata?.startTimeStr || fmtTime(startDt)}
                   </span>
                 </li>
                 <li>
                   <span className="font-bold">Hora de Término: </span>
-                  <span className="inline-block border-b border-black min-w-[140px] px-1">
+                  <span className="inline-block border-b border-black min-w-[120px] px-1">
                     {p.metadata?.endTimeStr || fmtTime(endDt)}
+                  </span>
+                  <span className="ml-3 text-[11px] text-slate-700">
+                    ({programmedOvertimeDuration})
                   </span>
                 </li>
               </ul>
@@ -609,8 +678,8 @@ export default function PermissionsPage() {
                 </li>
                 <li>
                   <span className="font-bold">TOTAL HORAS REALIZADAS: </span>
-                  <span className="inline-block border-b border-black min-w-[180px] px-1">
-                    {p.actualOvertimeSummary || '        horas con        minutos.'}
+                  <span className="inline-block border-b border-black min-w-[210px] px-1">
+                    {computedActualOvertime || '        horas con        minutos.'}
                   </span>
                 </li>
               </ul>
@@ -712,12 +781,10 @@ export default function PermissionsPage() {
                   Temas Familiares
                 </p>
                 <p>
-                  {checkBox(
-                    p.permitReasonCategory === 'OTHER' || !p.permitReasonCategory
-                  )}
+                  {checkBox(isOtherCategory)}
                   Otros:{' '}
                   <span className="inline-block border-b border-black min-w-[320px] px-1">
-                    {cleanReasonText}
+                    {isOtherCategory ? cleanReasonText : ''}
                   </span>
                 </p>
               </div>
@@ -960,7 +1027,6 @@ export default function PermissionsPage() {
 
                 {/* Acciones de RRHH / Jefatura */}
                 <div className="flex flex-wrap items-center gap-2.5">
-                  {/* Botón Ver Papeleta Llenada (Formato Oficial) */}
                   <button
                     onClick={() => setPreviewPermission(p)}
                     className="flex items-center gap-1.5 bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 text-indigo-300 text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer"
@@ -982,23 +1048,34 @@ export default function PermissionsPage() {
                   )}
 
                   {p.status === 'APPROVED' && (
-                    <button
-                      onClick={() => {
-                        const identifier = p.signatureCode || p.id;
-                        window.open(`/api/v1/hr/permissions/${identifier}/download`, '_blank');
-                      }}
-                      className="flex items-center gap-1.5 bg-blue-950/60 hover:bg-blue-900 border border-blue-800 text-blue-400 text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-blue-400" />
-                      PDF Firmado
-                    </button>
+                    <>
+                      <button
+                        onClick={() => openApproveModal(p, true)}
+                        className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-medium px-3 py-1.5 rounded-lg transition cursor-pointer"
+                        title="Completar control de ejecución de horas extras o días de recuperación"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-amber-300" />
+                        {p.type === 'OVERTIME_AUTH' ? 'Ejecución' : 'Recuperación'}
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          const identifier = p.signatureCode || p.id;
+                          window.open(`/api/v1/hr/permissions/${identifier}/download`, '_blank');
+                        }}
+                        className="flex items-center gap-1.5 bg-blue-950/60 hover:bg-blue-900 border border-blue-800 text-blue-400 text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-400" />
+                        PDF Firmado
+                      </button>
+                    </>
                   )}
 
                   {p.status === 'PENDING' ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         disabled={isBusy}
-                        onClick={() => openApproveModal(p)}
+                        onClick={() => openApproveModal(p, false)}
                         className="flex items-center gap-1 bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-800 text-emerald-400 text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-50"
                       >
                         <Check className="w-3.5 h-3.5" />
@@ -1052,9 +1129,23 @@ export default function PermissionsPage() {
 
       {/* Modal Vista Previa del Formato Oficial Llenado */}
       {previewPermission && (
-        <div className="fixed inset-0 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4 z-50 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl bg-slate-900 p-5 shadow-2xl border border-slate-700 space-y-4 my-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4 z-50 overflow-y-auto print:bg-white print:p-0 print:static">
+          <style>{`
+            @media print {
+              body * { visibility: hidden; }
+              #printable-papeleta, #printable-papeleta * { visibility: visible; }
+              #printable-papeleta {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                box-shadow: none !important;
+                padding: 15mm !important;
+              }
+            }
+          `}</style>
+          <div className="w-full max-w-2xl rounded-2xl bg-slate-900 p-5 shadow-2xl border border-slate-700 space-y-4 my-auto print:border-none print:shadow-none print:p-0 print:bg-white">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3 print:hidden">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <FileSpreadsheet className="w-4 h-4 text-[#00BFA5]" />
                 Vista Previa de Papeleta Oficial
@@ -1081,7 +1172,7 @@ export default function PermissionsPage() {
             {renderOfficialPapeletaDocument(previewPermission)}
 
             {previewPermission.status === 'PENDING' && (
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800 print:hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1098,7 +1189,7 @@ export default function PermissionsPage() {
                   onClick={() => {
                     const target = previewPermission;
                     setPreviewPermission(null);
-                    openApproveModal(target);
+                    openApproveModal(target, false);
                   }}
                   className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
                 >
@@ -1158,14 +1249,16 @@ export default function PermissionsPage() {
         );
       })()}
 
-      {/* Modal de Aprobación (Permisos vs Horas Extras) */}
+      {/* Modal de Aprobación / Edición de Control RR.HH. */}
       {approveTarget && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 z-50">
           <div className="w-full max-w-lg rounded-2xl bg-slate-950 p-6 shadow-2xl border border-slate-800 text-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">
-                  Aprobar {mapTypeLabel(approveTarget.type)}
+                  {isEditingApproved
+                    ? `Completar Control — ${mapTypeLabel(approveTarget.type)}`
+                    : `Aprobar ${mapTypeLabel(approveTarget.type)}`}
                 </h3>
                 <p className="text-xs text-slate-400">
                   Colaborador: {approveTarget.user.name} {approveTarget.user.lastName} (DNI: {approveTarget.user.dni})
@@ -1183,7 +1276,7 @@ export default function PermissionsPage() {
               {approveTarget.type === 'OVERTIME_AUTH' ? (
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-[#00BFA5]">
-                    CONTROL DE EJECUCIÓN DE SOBRETIEMPO (Opcional al aprobar)
+                    CONTROL DE EJECUCIÓN DE SOBRETIEMPO (Llenar al finalizar la jornada)
                   </p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -1194,7 +1287,7 @@ export default function PermissionsPage() {
                         type="time"
                         className={inputClass}
                         value={actualOvertimeStart}
-                        onChange={(e) => setActualOvertimeStart(e.target.value)}
+                        onChange={(e) => handleOvertimeStartChange(e.target.value)}
                       />
                     </div>
                     <div>
@@ -1205,17 +1298,17 @@ export default function PermissionsPage() {
                         type="time"
                         className={inputClass}
                         value={actualOvertimeEnd}
-                        onChange={(e) => setActualOvertimeEnd(e.target.value)}
+                        onChange={(e) => handleOvertimeEndChange(e.target.value)}
                       />
                     </div>
                   </div>
                   <div>
                     <label className="text-[11px] text-slate-300 block mb-1">
-                      Total horas realizadas
+                      TOTAL HORAS REALIZADAS (Cálculo automático o manual)
                     </label>
                     <input
                       type="text"
-                      placeholder="Ej: 2 horas con 0 minutos"
+                      placeholder="Ej: 2 hora(s) con 30 minuto(s)"
                       className={inputClass}
                       value={actualOvertimeSummary}
                       onChange={(e) => setActualOvertimeSummary(e.target.value)}
@@ -1260,7 +1353,7 @@ export default function PermissionsPage() {
                   {permitPayType === 'SUBJECT_TO_RECOVERY' && (
                     <div>
                       <label className="text-[11px] text-slate-300 block mb-1">
-                        Días / Horario en que se recuperarán las horas *
+                        Se recuperan las horas el/los días *
                       </label>
                       <input
                         type="text"
@@ -1289,7 +1382,9 @@ export default function PermissionsPage() {
                   className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-md"
                 >
                   {processingId === approveTarget.id
-                    ? 'Firmando PDF...'
+                    ? 'Guardando...'
+                    : isEditingApproved
+                    ? 'Guardar Cambios'
                     : 'Confirmar Aprobación y Firmar'}
                 </button>
               </div>

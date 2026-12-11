@@ -20,10 +20,18 @@ interface ExecuteSignatureResponse {
 }
 
 export class CamercloudService {
-  private static endpoint = (process.env.CAMERCLOUD_ENDPOINT || 'https://camercloud.camerfirma.com/fortress').trim();
-  private static clientId = (process.env.CAMERCLOUD_CLIENT_ID || 'CAMERFIRMACOLOMBIACAMERCLOUD').trim();
-  private static clientSecret = (process.env.CAMERCLOUD_CLIENT_SECRET || 'dad1e8a184d445ac84c17459ceef22dd').trim();
-  private static certificateCode = (process.env.CAMERCLOUD_CERTIFICATE_CODE || '682ef07a0fff4a6a897d7537b5452ee7').trim();
+  private static endpoint = (
+    process.env.CAMERCLOUD_ENDPOINT || 'https://camercloud.camerfirma.com/fortress'
+  ).trim();
+  private static clientId = (
+    process.env.CAMERCLOUD_CLIENT_ID || 'CAMERFIRMACOLOMBIACAMERCLOUD'
+  ).trim();
+  private static clientSecret = (
+    process.env.CAMERCLOUD_CLIENT_SECRET || 'dad1e8a184d445ac84c17459ceef22dd'
+  ).trim();
+  private static defaultCertificateCode = (
+    process.env.CAMERCLOUD_CERTIFICATE_CODE || '682ef07a0fff4a6a897d7537b5452ee7'
+  ).trim();
 
   /**
    * Petición HTTP nativa HTTPS sin sobreescritura de Content-Length
@@ -67,7 +75,7 @@ export class CamercloudService {
             try {
               const json = JSON.parse(responseBody);
               resolve(json as T);
-            } catch (e) {
+            } catch {
               resolve(responseBody as unknown as T);
             }
           } else {
@@ -126,15 +134,18 @@ export class CamercloudService {
    */
   public static async signPdfDocument(
     pdfBase64: string,
-    documentName: string = 'papeleta_permiso.pdf'
+    documentName: string = 'papeleta_permiso.pdf',
+    customCertificateCode?: string | null
   ): Promise<{ signedPdfBase64: string; signatureCode: string }> {
     const accessToken = await this.getAccessToken();
     const cleanBase64 = pdfBase64
       .replace(/^data:application\/pdf;base64,/, '')
       .replace(/[\r\n\t ]/g, '');
 
+    const activeCertCode = (customCertificateCode || this.defaultCertificateCode).trim();
+
     const signaturePayload = {
-      certificateCode: this.certificateCode,
+      certificateCode: activeCertCode,
       signatureConfigurations: [
         {
           ref: 'PERMIT_DOC_1',
@@ -149,8 +160,8 @@ export class CamercloudService {
             stamper: {
               page: 1,
               type: 'QR_BARCODE128',
-              xAxis: 80,
-              yAxis: 700,
+              xAxis: 345,
+              yAxis: 22,
               textLine1: 'Firmado Digitalmente mediante Camercloud',
               textLine2: 'Validez Legal SUNAFIL / ISO 27001',
             },
@@ -174,7 +185,9 @@ export class CamercloudService {
     const exeCode = sigData.exeCode.trim();
 
     // 2. Ejecutar Firma
-    const execDataResponse = await this.httpRequest<ExecuteSignatureResponse | ExecuteSignatureResponse[]>(
+    const execDataResponse = await this.httpRequest<
+      ExecuteSignatureResponse | ExecuteSignatureResponse[]
+    >(
       `${this.endpoint}/api/v1/signature/${exeCode}/execute`,
       'POST',
       {
@@ -194,51 +207,45 @@ export class CamercloudService {
   }
 
   /**
-   * Descarga el PDF firmado desde Camercloud
+   * Descarga los bytes del PDF firmado desde Camercloud
    */
-  /**
- * Descarga el PDF firmado directamente desde Camercloud pasando el Bearer Token
- */
-/**
- * Descarga los bytes del PDF firmado desde Camercloud
- */
-public static async downloadSignedDocument(signatureCode: string): Promise<Buffer> {
-  const accessToken = await this.getAccessToken();
+  public static async downloadSignedDocument(signatureCode: string): Promise<Buffer> {
+    const accessToken = await this.getAccessToken();
 
-  return new Promise((resolve, reject) => {
-    const url = new URL(`${this.endpoint}/api/v1/signature/download/${signatureCode.trim()}`);
+    return new Promise((resolve, reject) => {
+      const url = new URL(`${this.endpoint}/api/v1/signature/download/${signatureCode.trim()}`);
 
-    const options: https.RequestOptions = {
-      hostname: url.hostname,
-      port: url.port || 443,
-      path: `${url.pathname}${url.search}`,
-      method: 'GET',
-      rejectUnauthorized: false,
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Accept': 'application/octet-stream, application/pdf',
-      },
-    };
+      const options: https.RequestOptions = {
+        hostname: url.hostname,
+        port: url.port || 443,
+        path: `${url.pathname}${url.search}`,
+        method: 'GET',
+        rejectUnauthorized: false,
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Accept': 'application/octet-stream, application/pdf',
+        },
+      };
 
-    const req = https.request(options, (res) => {
-      const chunks: Buffer[] = [];
+      const req = https.request(options, (res) => {
+        const chunks: Buffer[] = [];
 
-      res.on('data', (chunk) => {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        res.on('data', (chunk) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+
+        res.on('end', () => {
+          const resultBuffer = Buffer.concat(chunks);
+          resolve(resultBuffer);
+        });
       });
 
-      res.on('end', () => {
-        const resultBuffer = Buffer.concat(chunks);
-        resolve(resultBuffer);
+      req.on('error', (err) => {
+        console.error('Error de socket al descargar el PDF:', err);
+        reject(err);
       });
-    });
 
-    req.on('error', (err) => {
-      console.error('Error de socket al descargar el PDF:', err);
-      reject(err);
+      req.end();
     });
-
-    req.end();
-  });
-}
+  }
 }

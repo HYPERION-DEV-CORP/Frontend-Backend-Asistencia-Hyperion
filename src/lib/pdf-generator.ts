@@ -1,90 +1,702 @@
 // src/lib/pdf-generator.ts
 import fs from 'fs';
 import path from 'path';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, rgb, StandardFonts, PDFFont } from 'pdf-lib';
 
-interface PermissionData {
+export interface PermissionData {
   id: string;
   userName: string;
   userDni: string;
+  area?: string | null;
   type: string;
   reason: string;
+  permitReasonCategory?: string | null;
+  overtimeCompensation?: string | null;
+  permitPayType?: string | null;
+  recoveryDates?: string | null;
+  actualOvertimeStart?: string | null;
+  actualOvertimeEnd?: string | null;
+  actualOvertimeSummary?: string | null;
+  metadata?: Record<string, any> | null;
   startDate: string;
   endDate: string;
+  createdAt?: string;
+  approvedBy?: string | null;
   employeeSignatureBase64?: string | null;
+  directBossSignatureBase64?: string | null;
+  hrManagerSignatureBase64?: string | null;
+}
+
+function calcHoursAndMinutes(startHHMM?: string | null, endHHMM?: string | null): string | null {
+  if (!startHHMM || !endHHMM) return null;
+  const [sh, sm] = startHHMM.split(':').map(Number);
+  const [eh, em] = endHHMM.split(':').map(Number);
+  if ([sh, sm, eh, em].some((n) => isNaN(n))) return null;
+  const diff = eh * 60 + em - (sh * 60 + sm);
+  if (diff <= 0) return null;
+  return `${Math.floor(diff / 60)} hora(s) con ${diff % 60} minuto(s)`;
+}
+
+function wrapText(text: string, maxCharsPerLine: number): string[] {
+  const words = (text || '').split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    if ((current + ' ' + w).trim().length <= maxCharsPerLine) {
+      current = (current + ' ' + w).trim();
+    } else {
+      if (current) lines.push(current);
+      current = w;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
 }
 
 export async function generatePermissionPdfBase64(data: PermissionData): Promise<string> {
   const pdfDoc = await PDFDocument.create();
-  const page = pdfDoc.addPage([595.28, 841.89]); // Formato A4
+  const page = pdfDoc.addPage([595.28, 841.89]); // Formato A4 vertical
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-  const typeMap: Record<string, string> = {
-    MEDICAL_LEAVE: 'Descanso Médico (ESSALUD)',
-    PERSONAL_PERMIT: 'Papeleta de Salida Particular',
-    VACATION: 'Solicitud de Vacaciones',
-    OFFICIAL_COMMISSION: 'Comisión de Servicio / Licencia',
-  };
+  const black = rgb(0.08, 0.08, 0.08);
+  const slate = rgb(0.32, 0.35, 0.4);
+  const borderGray = rgb(0.45, 0.48, 0.52);
+  const accentBlue = rgb(0.0, 0.37, 0.53);
+  const greenApprove = rgb(0.04, 0.47, 0.32);
 
-  const readableType = typeMap[data.type] || data.type;
-
-  page.drawText('PAPELETA DE PERMISO Y LICENCIA DIGITAL', {
-    x: 100,
-    y: 780,
-    size: 16,
-    font: fontBold,
-    color: rgb(0, 0.37, 0.53),
-  });
-
-  page.drawText('Cumplimiento Normativo SUNAFIL / D.S. N° 004-2006-TR', {
-    x: 130,
-    y: 760,
-    size: 9,
-    font,
-    color: rgb(0.4, 0.4, 0.4),
-  });
-
-  let y = 700;
-  page.drawText(`Código de Solicitud: ${data.id}`, { x: 50, y, size: 10, font: fontBold });
-  y -= 25;
-  page.drawText(`Colaborador: ${data.userName}`, { x: 50, y, size: 11, font });
-  page.drawText(`DNI: ${data.userDni}`, { x: 350, y, size: 11, font });
-  y -= 25;
-  page.drawText(`Tipo de Permiso: ${readableType}`, { x: 50, y, size: 11, font: fontBold });
-  y -= 25;
-  page.drawText(`Desde: ${new Date(data.startDate).toLocaleString('es-PE')}`, { x: 50, y, size: 10, font });
-  page.drawText(`Hasta: ${new Date(data.endDate).toLocaleString('es-PE')}`, { x: 300, y, size: 10, font });
-  y -= 35;
-
-  page.drawText('Motivo Justificado:', { x: 50, y, size: 11, font: fontBold });
-  y -= 20;
-  page.drawText(data.reason || 'Sin motivo detallado', {
-    x: 50,
-    y,
-    size: 10,
-    font,
-    color: rgb(0.2, 0.2, 0.2),
-  });
-  y -= 80;
-
-  if (data.employeeSignatureBase64 && data.employeeSignatureBase64.includes('base64,')) {
+  // Cargar logo de la empresa (public/images/Logo2.png o respaldo Logo_Transparente.png)
+  let embeddedLogo: any = null;
+  for (const relPath of ['images/Logo2.png', 'Logo_Transparente.png']) {
     try {
-      const base64Data = data.employeeSignatureBase64.split('base64,')[1].replace(/[\r\n\t ]/g, '');
-      const pngImageBytes = Buffer.from(base64Data, 'base64');
-      const pngImage = await pdfDoc.embedPng(pngImageBytes);
-
-      page.drawText('Firma Táctil del Colaborador:', { x: 50, y: y + 10, size: 9, font: fontBold });
-      page.drawImage(pngImage, {
-        x: 50,
-        y: y - 70,
-        width: 150,
-        height: 70,
-      });
-    } catch (e) {
-      console.error('Error al incrustar firma PNG en PDF:', e);
+      const fullPath = path.join(process.cwd(), 'public', relPath);
+      if (fs.existsSync(fullPath)) {
+        const bytes = fs.readFileSync(fullPath);
+        embeddedLogo = await pdfDoc.embedPng(bytes);
+        break;
+      }
+    } catch {
+      // Continuar con el siguiente archivo de respaldo
     }
   }
+
+  // Helper para incrustar firmas PNG/JPG en Base64 de forma segura
+  const embedOptionalImage = async (raw?: string | null) => {
+    if (!raw || !raw.includes('base64,')) return null;
+    try {
+      const isJpg = raw.startsWith('data:image/jpeg') || raw.startsWith('data:image/jpg');
+      const clean = raw.split('base64,')[1].replace(/[\r\n\t ]/g, '');
+      const buf = Buffer.from(clean, 'base64');
+      return isJpg ? await pdfDoc.embedJpg(buf) : await pdfDoc.embedPng(buf);
+    } catch {
+      return null;
+    }
+  };
+
+  // Configurar metadatos SGC según formato seleccionado
+  const docMeta =
+    data.type === 'OVERTIME_AUTH'
+      ? {
+          headerTitle: 'Formato - Papeleta de autorización horas extras',
+          docTitle: 'Papeleta de autorización de horas extras',
+          code: 'SGC-7.5.R04',
+          vigencia: '15/01/2026',
+          version: '001',
+          emision: '05/01/2026',
+        }
+      : data.type === 'PERSONAL_PERMIT_DAYS'
+      ? {
+          headerTitle: 'Formato - Papeleta de permiso personal',
+          docTitle: 'Papeleta de Permiso Personal',
+          code: 'SGC-7.5.R03',
+          vigencia: '01/12/2025',
+          version: '001',
+          emision: '15/11/2025',
+        }
+      : {
+          headerTitle: 'Formato - Papeleta de permiso personal',
+          docTitle: 'Papeleta de Permiso Personal',
+          code: 'SGC-7.5.R02',
+          vigencia: '01/12/2025',
+          version: '001',
+          emision: '15/11/2025',
+        };
+
+  // =========================================================================
+  // 1. TABLA DE ENCABEZADO SISTEMA DE GESTIÓN DE CALIDAD (SGC)
+  // =========================================================================
+  const marginX = 50;
+  const tableW = 495.28;
+  const tableTop = 795;
+  const tableH = 66;
+  const logoColW = 122;
+  const rightColW = 105;
+  const midColW = tableW - logoColW - rightColW;
+  const subColW = midColW / 3;
+
+  page.drawRectangle({
+    x: marginX,
+    y: tableTop - tableH,
+    width: tableW,
+    height: tableH,
+    borderColor: borderGray,
+    borderWidth: 0.9,
+  });
+
+  page.drawLine({
+    start: { x: marginX + logoColW, y: tableTop },
+    end: { x: marginX + logoColW, y: tableTop - tableH },
+    thickness: 0.8,
+    color: borderGray,
+  });
+  page.drawLine({
+    start: { x: marginX + logoColW + midColW, y: tableTop },
+    end: { x: marginX + logoColW + midColW, y: tableTop - tableH },
+    thickness: 0.8,
+    color: borderGray,
+  });
+
+  const row1Y = tableTop - 22;
+  const row2Y = tableTop - 40;
+  page.drawLine({
+    start: { x: marginX + logoColW, y: row1Y },
+    end: { x: marginX + tableW, y: row1Y },
+    thickness: 0.8,
+    color: borderGray,
+  });
+  page.drawLine({
+    start: { x: marginX + logoColW, y: row2Y },
+    end: { x: marginX + tableW, y: row2Y },
+    thickness: 0.8,
+    color: borderGray,
+  });
+
+  page.drawLine({
+    start: { x: marginX + logoColW + subColW, y: row2Y },
+    end: { x: marginX + logoColW + subColW, y: tableTop - tableH },
+    thickness: 0.8,
+    color: borderGray,
+  });
+  page.drawLine({
+    start: { x: marginX + logoColW + subColW * 2, y: row2Y },
+    end: { x: marginX + logoColW + subColW * 2, y: tableTop - tableH },
+    thickness: 0.8,
+    color: borderGray,
+  });
+
+  const drawCentered = (
+    txt: string,
+    cellX: number,
+    cellW: number,
+    textY: number,
+    size: number,
+    f: PDFFont,
+    color = slate
+  ) => {
+    const tw = f.widthOfTextAtSize(txt, size);
+    page.drawText(txt, {
+      x: cellX + Math.max(2, (cellW - tw) / 2),
+      y: textY,
+      size,
+      font: f,
+      color,
+    });
+  };
+
+  if (embeddedLogo) {
+    const dims = embeddedLogo.scale(1);
+    const maxW = logoColW - 16;
+    const maxH = tableH - 14;
+    const scale = Math.min(maxW / dims.width, maxH / dims.height);
+    const drawW = dims.width * scale;
+    const drawH = dims.height * scale;
+    page.drawImage(embeddedLogo, {
+      x: marginX + (logoColW - drawW) / 2,
+      y: tableTop - tableH + (tableH - drawH) / 2,
+      width: drawW,
+      height: drawH,
+    });
+  } else {
+    drawCentered('HYPERION', marginX, logoColW, tableTop - 32, 11, fontBold, accentBlue);
+    drawCentered('DIGITAL SECURITY', marginX, logoColW, tableTop - 44, 6.5, font, slate);
+  }
+
+  drawCentered(docMeta.headerTitle, marginX + logoColW, midColW, tableTop - 15, 10, fontBold, slate);
+  drawCentered('Sistema de Gestión de Calidad', marginX + logoColW, midColW, tableTop - 34, 8.5, fontBold, slate);
+
+  const rightX = marginX + logoColW + midColW;
+  drawCentered('Código', rightX, rightColW, tableTop - 10, 7.5, font, slate);
+  drawCentered(docMeta.code, rightX, rightColW, tableTop - 19, 8, fontBold, slate);
+  drawCentered('USO INTERNO', rightX, rightColW, tableTop - 34, 8, fontBold, slate);
+
+  drawCentered('Fecha de Vigencia', marginX + logoColW, subColW, row2Y - 10, 7.2, font, slate);
+  drawCentered(docMeta.vigencia, marginX + logoColW, subColW, row2Y - 21, 7.5, font, slate);
+
+  drawCentered('N° Versión', marginX + logoColW + subColW, subColW, row2Y - 10, 7.2, font, slate);
+  drawCentered(docMeta.version, marginX + logoColW + subColW, subColW, row2Y - 21, 7.5, font, slate);
+
+  drawCentered('Fecha de Emisión', marginX + logoColW + subColW * 2, subColW, row2Y - 10, 7.2, font, slate);
+  drawCentered(docMeta.emision, marginX + logoColW + subColW * 2, subColW, row2Y - 21, 7.5, font, slate);
+
+  drawCentered('Página', rightX, rightColW, row2Y - 10, 7.2, font, slate);
+  drawCentered('1 / 1', rightX, rightColW, row2Y - 21, 7.5, font, slate);
+
+  // =========================================================================
+  // 2. TÍTULO DEL DOCUMENTO Y FECHA
+  // =========================================================================
+  let y = 695;
+  drawCentered(docMeta.docTitle, marginX, tableW, y, 14, fontBold, black);
+
+  const startDt = new Date(data.startDate);
+  const endDt = new Date(data.endDate);
+  const createdDt = data.createdAt ? new Date(data.createdAt) : startDt;
+
+  const fmtParts = (d: Date) => ({
+    dd: d.toLocaleDateString('es-PE', { day: '2-digit', timeZone: 'America/Lima' }),
+    mm: d.toLocaleDateString('es-PE', { month: '2-digit', timeZone: 'America/Lima' }),
+    yyyy: d.toLocaleDateString('es-PE', { year: 'numeric', timeZone: 'America/Lima' }),
+  });
+
+  const fmtTime = (d: Date) =>
+    d.toLocaleTimeString('es-PE', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'America/Lima',
+    });
+
+  const createdParts = fmtParts(createdDt);
+  const startParts = fmtParts(startDt);
+  const endParts = fmtParts(endDt);
+
+  const drawUnderlinedField = (
+    label: string,
+    value: string,
+    xStart: number,
+    lineY: number,
+    lineWidth: number,
+    boldLabel = true
+  ) => {
+    const lblFont = boldLabel ? fontBold : font;
+    page.drawText(label, { x: xStart, y: lineY, size: 10.5, font: lblFont, color: black });
+    const lw = lblFont.widthOfTextAtSize(label, 10.5);
+    const valX = xStart + lw + 4;
+    page.drawText(value, { x: valX + 3, y: lineY + 1, size: 10.5, font, color: black });
+    page.drawLine({
+      start: { x: valX, y: lineY - 2 },
+      end: { x: valX + lineWidth, y: lineY - 2 },
+      thickness: 0.8,
+      color: black,
+    });
+  };
+
+  y -= 32;
+  drawUnderlinedField(
+    'Fecha:',
+    `${createdParts.dd}   /   ${createdParts.mm}   /   ${createdParts.yyyy}`,
+    marginX,
+    y,
+    130
+  );
+
+  // =========================================================================
+  // 3. DATOS DEL TRABAJADOR / COLABORADOR
+  // =========================================================================
+  y -= 28;
+  page.drawText(
+    data.type === 'OVERTIME_AUTH' ? 'DATOS DEL TRABAJADOR:' : 'DATOS DEL COLABORADOR',
+    { x: marginX, y, size: 10.5, font: fontBold, color: black }
+  );
+
+  y -= 18;
+  const bulletPrefix = data.type === 'OVERTIME_AUTH' ? '' : '•  ';
+  drawUnderlinedField(
+    `${bulletPrefix}Nombre:`,
+    data.userName,
+    marginX + (data.type === 'OVERTIME_AUTH' ? 0 : 12),
+    y,
+    360
+  );
+
+  y -= 18;
+  const rowX = marginX + (data.type === 'OVERTIME_AUTH' ? 0 : 12);
+  drawUnderlinedField(`${bulletPrefix}DNI:`, data.userDni, rowX, y, 125);
+  drawUnderlinedField('Área:', data.area || '', rowX + 185, y, 210);
+
+  const cleanReason = (data.reason || '')
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .replace(
+      /\s*\((CON GOCE DE HABER|SIN GOCE DE HABER|SUJETO A RECUPERACIÓN[^)]*|PAGADAS EN DINERO|COMPENSADAS CON DESCANSO)\)\s*$/i,
+      ''
+    )
+    .trim();
+
+  const checkMark = (active: boolean) => (active ? '[ X ]' : '[   ]');
+
+  // =========================================================================
+  // 4. CUERPO ESPECÍFICO SEGÚN FORMATO
+  // =========================================================================
+  if (data.type === 'OVERTIME_AUTH') {
+    // --- FORMATO HORAS EXTRAS (SGC-7.5.R04) ---
+    y -= 28;
+    page.drawText('PROGRAMACIÓN DEL SOBRETIEMPO:', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const progStart = data.metadata?.startTimeStr || fmtTime(startDt);
+    const progEnd = data.metadata?.endTimeStr || fmtTime(endDt);
+    const progDuration =
+      data.metadata?.durationText || calcHoursAndMinutes(progStart, progEnd) || '';
+
+    y -= 18;
+    drawUnderlinedField(
+      '•  Fecha del sobretiempo:',
+      `${startParts.dd}   /   ${startParts.mm}   /   ${startParts.yyyy}`,
+      marginX + 12,
+      y,
+      125
+    );
+    y -= 17;
+    drawUnderlinedField('•  Hora de Inicio:', progStart, marginX + 12, y, 120);
+    y -= 17;
+    drawUnderlinedField(
+      '•  Hora de Término:',
+      progDuration ? `${progEnd}   (${progDuration})` : progEnd,
+      marginX + 12,
+      y,
+      255
+    );
+
+    // JUSTIFICACIÓN DEL TRABAJO
+    y -= 28;
+    page.drawText('JUSTIFICACIÓN DEL TRABAJO:', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+    y -= 16;
+    page.drawText('Motivo/Tarea a realizar:', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const reasonLines = wrapText(cleanReason, 82);
+    y -= 17;
+    page.drawText(reasonLines[0] || '', { x: marginX + 4, y: y + 1, size: 10, font, color: black });
+    page.drawLine({
+      start: { x: marginX, y: y - 2 },
+      end: { x: marginX + tableW, y: y - 2 },
+      thickness: 0.8,
+      color: black,
+    });
+
+    y -= 17;
+    page.drawText(reasonLines[1] || '', { x: marginX + 4, y: y + 1, size: 10, font, color: black });
+    page.drawLine({
+      start: { x: marginX, y: y - 2 },
+      end: { x: marginX + tableW, y: y - 2 },
+      thickness: 0.8,
+      color: black,
+    });
+
+    // DESTINO DEL SOBRETIEMPO
+    y -= 26;
+    page.drawText('DESTINO DEL SOBRETIEMPO (Marcar con una X)', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const isRest = data.overtimeCompensation === 'COMPENSATED_REST';
+    y -= 17;
+    page.drawText(`•  ${checkMark(!isRest)} Serán pagadas en dinero`, {
+      x: marginX + 12,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+    y -= 17;
+    page.drawText(`•  ${checkMark(isRest)} Serán compensadas con descanso`, {
+      x: marginX + 12,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    // CONTROL DE EJECUCIÓN
+    y -= 28;
+    page.drawText('CONTROL DE EJECUCIÓN (Llenar al finalizar la jornada)', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const realStart = data.actualOvertimeStart || '';
+    const realEnd = data.actualOvertimeEnd || '';
+    const realSummary =
+      data.actualOvertimeSummary || calcHoursAndMinutes(realStart, realEnd) || '';
+
+    y -= 18;
+    drawUnderlinedField('•  Hora real de ingreso al sobretiempo:', realStart, marginX + 12, y, 130);
+    y -= 17;
+    drawUnderlinedField('•  Hora real de salida del sobretiempo:', realEnd, marginX + 12, y, 130);
+    y -= 17;
+    drawUnderlinedField(
+      '•  TOTAL HORAS REALIZADAS:',
+      realSummary || '          horas con          minutos.',
+      marginX + 12,
+      y,
+      210
+    );
+  } else {
+    // --- FORMATO PERMISO PERSONAL POR DÍAS (R03) O POR HORAS (R02) ---
+    y -= 28;
+    page.drawText('DETALLE DEL PERMISO', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const diffMs = Math.max(0, endDt.getTime() - startDt.getTime());
+    const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)));
+    const diffTotalMin = Math.round(diffMs / (1000 * 60));
+    const diffHours = Math.floor(diffTotalMin / 60);
+    const diffMins = diffTotalMin % 60;
+
+    if (data.type === 'PERSONAL_PERMIT_DAYS') {
+      y -= 18;
+      drawUnderlinedField(
+        '•  Fecha que inicia permiso:',
+        `${startParts.dd}   /   ${startParts.mm}   /   ${startParts.yyyy}`,
+        marginX + 12,
+        y,
+        125
+      );
+      y -= 17;
+      drawUnderlinedField(
+        '•  Fecha que finaliza permiso:',
+        `${endParts.dd}   /   ${endParts.mm}   /   ${endParts.yyyy}`,
+        marginX + 12,
+        y,
+        125
+      );
+      y -= 17;
+      drawUnderlinedField(
+        '•  Total de días:',
+        `${data.metadata?.totalDays ?? diffDays} día(s)`,
+        marginX + 12,
+        y,
+        160
+      );
+    } else {
+      const exitStr = data.metadata?.exitTimeStr || fmtTime(startDt);
+      const returnStr = data.metadata?.returnTimeStr || fmtTime(endDt);
+      const durStr =
+        data.metadata?.durationText || `${diffHours} hora(s) con ${diffMins} minuto(s)`;
+
+      y -= 18;
+      drawUnderlinedField(
+        '•  Fecha del permiso:',
+        `${startParts.dd}   /   ${startParts.mm}   /   ${startParts.yyyy}`,
+        marginX + 12,
+        y,
+        125
+      );
+      y -= 17;
+      drawUnderlinedField('•  Hora de salida:', exitStr, marginX + 12, y, 100);
+      drawUnderlinedField('Hora de retorno:', returnStr, marginX + 235, y, 100);
+      y -= 17;
+      drawUnderlinedField('•  Total horas/minutos:', durStr, marginX + 12, y, 210);
+    }
+
+    // MOTIVO DEL PERMISO
+    y -= 28;
+    page.drawText('MOTIVO DEL PERMISO', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const cat = data.permitReasonCategory;
+    const isOther = cat === 'OTHER' || !cat;
+
+    y -= 17;
+    page.drawText(`${checkMark(cat === 'HEALTH')} Salud (Cita médica/Emergencia)`, {
+      x: marginX,
+      y,
+      size: 10.5,
+      font,
+      color: black,
+    });
+    y -= 16;
+    page.drawText(`${checkMark(cat === 'PERSONAL_JUDICIAL')} Trámites Personales / Judiciales`, {
+      x: marginX,
+      y,
+      size: 10.5,
+      font,
+      color: black,
+    });
+    y -= 16;
+    page.drawText(`${checkMark(cat === 'FAMILY')} Temas Familiares`, {
+      x: marginX,
+      y,
+      size: 10.5,
+      font,
+      color: black,
+    });
+    y -= 17;
+    drawUnderlinedField(
+      `${checkMark(isOther)} Otros:`,
+      isOther ? cleanReason : '',
+      marginX,
+      y,
+      365,
+      false
+    );
+
+    // TIPO DE PERMISO (A MARCAR POR RR.HH./JEFE)
+    y -= 28;
+    page.drawText('TIPO DE PERMISO (A marcar por RR.HH./Jefe)', {
+      x: marginX,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: black,
+    });
+
+    const payType = data.permitPayType;
+    y -= 17;
+    page.drawText(`${checkMark(payType === 'WITH_PAY')} Con goce de haber (Pagado / Licencia legal)`, {
+      x: marginX,
+      y,
+      size: 10.5,
+      font,
+      color: black,
+    });
+    y -= 16;
+    page.drawText(`${checkMark(payType === 'WITHOUT_PAY')} Sin goce de haber (Sujeto a descuento)`, {
+      x: marginX,
+      y,
+      size: 10.5,
+      font,
+      color: black,
+    });
+    y -= 17;
+    drawUnderlinedField(
+      `${checkMark(payType === 'SUBJECT_TO_RECOVERY')} Sujeto a recuperación (Se recuperan las horas el/los días:`,
+      data.recoveryDates || '',
+      marginX,
+      y,
+      145,
+      false
+    );
+  }
+
+  // =========================================================================
+  // 5. BLOQUE DE FIRMAS (EMPLEADO AL CENTRO; JEFE DIRECTO Y RRHH ABAJO)
+  // =========================================================================
+  const empLineY = 175;
+  const empCenterX = 595.28 / 2;
+
+  const empSigImg = await embedOptionalImage(data.employeeSignatureBase64);
+  if (empSigImg) {
+    page.drawImage(empSigImg, {
+      x: empCenterX - 65,
+      y: empLineY + 4,
+      width: 130,
+      height: 55,
+    });
+  }
+
+  page.drawLine({
+    start: { x: empCenterX - 95, y: empLineY },
+    end: { x: empCenterX + 95, y: empLineY },
+    thickness: 0.9,
+    color: black,
+  });
+  drawCentered('Firma del Empleado', empCenterX - 95, 190, empLineY - 14, 10.5, fontBold, black);
+
+  // Fila inferior: Firma del Jefe Directo (izq) y Firma de RRHH (der)
+  const bottomLineY = 85;
+  const leftLineX = 75;
+  const rightLineX = 355;
+  const sigLineW = 165;
+
+  const bossSigImg = await embedOptionalImage(data.directBossSignatureBase64);
+  const hrSigImg = await embedOptionalImage(data.hrManagerSignatureBase64);
+
+  if (bossSigImg) {
+    page.drawImage(bossSigImg, {
+      x: leftLineX + (sigLineW - 115) / 2,
+      y: bottomLineY + 4,
+      width: 115,
+      height: 45,
+    });
+  } else if (data.approvedBy) {
+    drawCentered(
+      `APROBADO: ${data.approvedBy.slice(0, 24)}`,
+      leftLineX,
+      sigLineW,
+      bottomLineY + 8,
+      7.5,
+      fontBold,
+      greenApprove
+    );
+  }
+
+  if (hrSigImg) {
+    page.drawImage(hrSigImg, {
+      x: rightLineX + (sigLineW - 115) / 2,
+      y: bottomLineY + 4,
+      width: 115,
+      height: 45,
+    });
+  } else if (data.approvedBy) {
+    drawCentered(
+      'FIRMADO DIGITALMENTE (CAMERCLOUD)',
+      rightLineX,
+      sigLineW,
+      bottomLineY + 8,
+      7,
+      fontBold,
+      accentBlue
+    );
+  }
+
+  page.drawLine({
+    start: { x: leftLineX, y: bottomLineY },
+    end: { x: leftLineX + sigLineW, y: bottomLineY },
+    thickness: 0.9,
+    color: black,
+  });
+  drawCentered('Firma del Jefe Directo', leftLineX, sigLineW, bottomLineY - 14, 10.5, fontBold, black);
+
+  page.drawLine({
+    start: { x: rightLineX, y: bottomLineY },
+    end: { x: rightLineX + sigLineW, y: bottomLineY },
+    thickness: 0.9,
+    color: black,
+  });
+  drawCentered('Firma de RRHH', rightLineX, sigLineW, bottomLineY - 14, 10.5, fontBold, black);
 
   const pdfBytes = await pdfDoc.save();
   return Buffer.from(pdfBytes).toString('base64');
