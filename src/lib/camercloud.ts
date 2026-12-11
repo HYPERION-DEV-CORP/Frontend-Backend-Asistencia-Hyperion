@@ -160,8 +160,8 @@ export class CamercloudService {
             stamper: {
               page: 1,
               type: 'QR',
-              xAxis: 348,
-              yAxis: 92,
+              xAxis: 345,
+              yAxis: 705,
               textLine1: 'Firmado Digitalmente - RR.HH.',
               textLine2: 'Camercloud PAdES-B / SUNAFIL',
             },
