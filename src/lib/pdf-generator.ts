@@ -80,12 +80,16 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
     }
   }
 
-  // Helper para incrustar firmas PNG/JPG en Base64 de forma segura
+  // Helper para incrustar firmas PNG/JPG en Base64 (con o sin prefijo data:image)
   const embedOptionalImage = async (raw?: string | null) => {
-    if (!raw || !raw.includes('base64,')) return null;
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'BIOMETRIC_FINGERPRINT_VERIFIED') return null;
     try {
-      const isJpg = raw.startsWith('data:image/jpeg') || raw.startsWith('data:image/jpg');
-      const clean = raw.split('base64,')[1].replace(/[\r\n\t ]/g, '');
+      const isJpg = trimmed.startsWith('data:image/jpeg') || trimmed.startsWith('data:image/jpg');
+      const clean = (trimmed.includes('base64,') ? trimmed.split('base64,')[1] : trimmed)
+        .replace(/[\r\n\t ]/g, '');
+      if (clean.length < 60) return null;
       const buf = Buffer.from(clean, 'base64');
       return isJpg ? await pdfDoc.embedJpg(buf) : await pdfDoc.embedPng(buf);
     } catch {
@@ -671,6 +675,16 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
       width: 130,
       height: 55,
     });
+  } else if (data.employeeSignatureBase64 === 'BIOMETRIC_FINGERPRINT_VERIFIED') {
+    drawCentered(
+      'FIRMADO DIGITALMENTE POR EL TRABAJADOR',
+      empCenterX - 95,
+      190,
+      empLineY + 12,
+      7.5,
+      fontBold,
+      accentBlue
+    );
   }
 
   page.drawLine({
@@ -681,17 +695,18 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
   });
   drawCentered('Firma del Empleado', empCenterX - 95, 190, empLineY - 14, 10.5, fontBold, black);
 
-  // Fila inferior: Firma del Jefe Directo (izq) y Firma de RRHH (der - reservada para QR Camercloud)
+  // Fila inferior: Firma del Jefe Directo (izq) y Firma de RRHH (der - centrada bajo sello Camercloud x:310)
   const bottomLineY = 85;
-  const leftLineX = 75;
-  const rightLineX = 355;
-  const sigLineW = 165;
+  const leftLineX = 65;
+  const leftLineW = 165;
+  const rightLineX = 315;
+  const rightLineW = 225;
 
   const bossSigImg = await embedOptionalImage(data.directBossSignatureBase64);
 
   if (bossSigImg) {
     page.drawImage(bossSigImg, {
-      x: leftLineX + (sigLineW - 115) / 2,
+      x: leftLineX + (leftLineW - 115) / 2,
       y: bottomLineY + 4,
       width: 115,
       height: 45,
@@ -700,7 +715,7 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
     drawCentered(
       `APROBADO: ${data.approvedBy.slice(0, 24)}`,
       leftLineX,
-      sigLineW,
+      leftLineW,
       bottomLineY + 8,
       7.5,
       fontBold,
@@ -708,22 +723,21 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
     );
   }
 
-  // En Firma de RRHH (derecha) dejamos el espacio limpio encima de la línea para que Camercloud estampe su QR en (x: 348, y: 92)
   page.drawLine({
     start: { x: leftLineX, y: bottomLineY },
-    end: { x: leftLineX + sigLineW, y: bottomLineY },
+    end: { x: leftLineX + leftLineW, y: bottomLineY },
     thickness: 0.9,
     color: black,
   });
-  drawCentered('Firma del Jefe Directo', leftLineX, sigLineW, bottomLineY - 14, 10.5, fontBold, black);
+  drawCentered('Firma del Jefe Directo', leftLineX, leftLineW, bottomLineY - 14, 10.5, fontBold, black);
 
   page.drawLine({
     start: { x: rightLineX, y: bottomLineY },
-    end: { x: rightLineX + sigLineW, y: bottomLineY },
+    end: { x: rightLineX + rightLineW, y: bottomLineY },
     thickness: 0.9,
     color: black,
   });
-  drawCentered('Firma de RRHH', rightLineX, sigLineW, bottomLineY - 14, 10.5, fontBold, black);
+  drawCentered('Firma de RRHH', rightLineX, rightLineW, bottomLineY - 14, 10.5, fontBold, black);
 
   const pdfBytes = await pdfDoc.save();
   return Buffer.from(pdfBytes).toString('base64');
