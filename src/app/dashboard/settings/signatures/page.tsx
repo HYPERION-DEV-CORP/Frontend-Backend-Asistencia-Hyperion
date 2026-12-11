@@ -29,6 +29,10 @@ function SignaturePadBox({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
 
+  const isValidImage =
+    typeof currentSignature === 'string' &&
+    currentSignature.trim().startsWith('data:image/');
+
   const getCoords = (
     e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
   ) => {
@@ -116,10 +120,10 @@ function SignaturePadBox({
         <p className="text-[11px] text-slate-400">{subtitle}</p>
       </div>
 
-      {currentSignature ? (
+      {isValidImage ? (
         <div className="bg-white rounded-xl border border-slate-700 p-3 flex flex-col items-center justify-center gap-2">
           <img
-            src={currentSignature}
+            src={currentSignature!}
             alt={title}
             className="max-h-24 object-contain"
           />
@@ -223,7 +227,12 @@ export default function SignaturesConfigPage() {
             setPersonalSignerRoleLabel(
               data.currentUser.signerRoleLabel || data.currentUser.jobTitle || ''
             );
-            setPersonalSignature(data.currentUser.signatureBase64 || null);
+            const rawUserSig = data.currentUser.signatureBase64 || null;
+            setPersonalSignature(
+              typeof rawUserSig === 'string' && rawUserSig.startsWith('data:image/')
+                ? rawUserSig
+                : null
+            );
           }
         }
       } catch (e) {
@@ -317,15 +326,15 @@ export default function SignaturesConfigPage() {
           </div>
           <span
             className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full border ${
-              camercloudConfigured
+              camercloudConfigured || Boolean(camercloudCertCode)
                 ? 'bg-emerald-950/60 text-emerald-400 border-emerald-700/50'
                 : 'bg-amber-950/60 text-amber-400 border-amber-700/50'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            {camercloudConfigured
-              ? 'Camercloud Fortress Conectado (.env)'
-              : 'Revisar variables CAMERCLOUD en .env'}
+            {camercloudConfigured || Boolean(camercloudCertCode)
+              ? 'Camercloud Fortress Listo para Firma Desatendida'
+              : 'Revisar variables CAMERCLOUD en entorno'}
           </span>
         </div>
 
@@ -441,7 +450,7 @@ export default function SignaturesConfigPage() {
 
           <SignaturePadBox
             title="Rúbrica Visual — RR.HH."
-            subtitle="Se estampará automáticamente sobre la línea 'Firma de RRHH' junto al código Camercloud."
+            subtitle="Respaldo visual; en el PDF oficial se estampa el sello QR criptográfico de Camercloud."
             currentSignature={hrManagerSignature}
             onChange={setHrManagerSignature}
           />

@@ -448,21 +448,67 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
 
     const realStart = data.actualOvertimeStart || '';
     const realEnd = data.actualOvertimeEnd || '';
-    const realSummary =
+    const rawSummary =
       data.actualOvertimeSummary || calcHoursAndMinutes(realStart, realEnd) || '';
+
+    let pdfRealHours = '';
+    let pdfRealMins = '';
+    const matchHM = rawSummary.match(/(\d+)\s*hora.*?(\d+)\s*minuto/i);
+    if (matchHM) {
+      pdfRealHours = matchHM[1];
+      pdfRealMins = matchHM[2];
+    } else if (realStart && realEnd) {
+      const [sh, sm] = realStart.split(':').map(Number);
+      const [eh, em] = realEnd.split(':').map(Number);
+      if (![sh, sm, eh, em].some(isNaN)) {
+        const diff = eh * 60 + em - (sh * 60 + sm);
+        if (diff > 0) {
+          pdfRealHours = String(Math.floor(diff / 60));
+          pdfRealMins = String(diff % 60);
+        }
+      }
+    }
 
     y -= 18;
     drawUnderlinedField('•  Hora real de ingreso al sobretiempo:', realStart, marginX + 12, y, 130);
     y -= 17;
     drawUnderlinedField('•  Hora real de salida del sobretiempo:', realEnd, marginX + 12, y, 130);
     y -= 17;
-    drawUnderlinedField(
-      '•  TOTAL HORAS REALIZADAS:',
-      realSummary || '          horas con          minutos.',
-      marginX + 12,
-      y,
-      210
-    );
+
+    // TOTAL HORAS REALIZADAS: ______ horas con ______ minutos.
+    const totalLbl = '•  TOTAL HORAS REALIZADAS:';
+    page.drawText(totalLbl, { x: marginX + 12, y, size: 10.5, font: fontBold, color: black });
+    let curX = marginX + 12 + fontBold.widthOfTextAtSize(totalLbl, 10.5) + 6;
+
+    const hLineW = 48;
+    if (pdfRealHours) {
+      drawCentered(pdfRealHours, curX, hLineW, y + 1, 10.5, fontBold, black);
+    }
+    page.drawLine({
+      start: { x: curX, y: y - 2 },
+      end: { x: curX + hLineW, y: y - 2 },
+      thickness: 0.8,
+      color: black,
+    });
+    curX += hLineW + 5;
+
+    const midTxt = 'horas con';
+    page.drawText(midTxt, { x: curX, y, size: 10.5, font, color: black });
+    curX += font.widthOfTextAtSize(midTxt, 10.5) + 5;
+
+    const mLineW = 48;
+    if (pdfRealMins) {
+      drawCentered(pdfRealMins, curX, mLineW, y + 1, 10.5, fontBold, black);
+    }
+    page.drawLine({
+      start: { x: curX, y: y - 2 },
+      end: { x: curX + mLineW, y: y - 2 },
+      thickness: 0.8,
+      color: black,
+    });
+    curX += mLineW + 5;
+
+    page.drawText('minutos.', { x: curX, y, size: 10.5, font, color: black });
   } else {
     // --- FORMATO PERMISO PERSONAL POR DÍAS (R03) O POR HORAS (R02) ---
     y -= 28;
@@ -612,7 +658,7 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
   }
 
   // =========================================================================
-  // 5. BLOQUE DE FIRMAS (EMPLEADO AL CENTRO; JEFE DIRECTO Y RRHH ABAJO)
+  // 5. BLOQUE DE FIRMAS (EMPLEADO AL CENTRO; JEFE DIRECTO IZQ; RRHH QR CAMERCLOUD DER)
   // =========================================================================
   const empLineY = 175;
   const empCenterX = 595.28 / 2;
@@ -635,14 +681,13 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
   });
   drawCentered('Firma del Empleado', empCenterX - 95, 190, empLineY - 14, 10.5, fontBold, black);
 
-  // Fila inferior: Firma del Jefe Directo (izq) y Firma de RRHH (der)
+  // Fila inferior: Firma del Jefe Directo (izq) y Firma de RRHH (der - reservada para QR Camercloud)
   const bottomLineY = 85;
   const leftLineX = 75;
   const rightLineX = 355;
   const sigLineW = 165;
 
   const bossSigImg = await embedOptionalImage(data.directBossSignatureBase64);
-  const hrSigImg = await embedOptionalImage(data.hrManagerSignatureBase64);
 
   if (bossSigImg) {
     page.drawImage(bossSigImg, {
@@ -663,25 +708,7 @@ export async function generatePermissionPdfBase64(data: PermissionData): Promise
     );
   }
 
-  if (hrSigImg) {
-    page.drawImage(hrSigImg, {
-      x: rightLineX + (sigLineW - 115) / 2,
-      y: bottomLineY + 4,
-      width: 115,
-      height: 45,
-    });
-  } else if (data.approvedBy) {
-    drawCentered(
-      'FIRMADO DIGITALMENTE (CAMERCLOUD)',
-      rightLineX,
-      sigLineW,
-      bottomLineY + 8,
-      7,
-      fontBold,
-      accentBlue
-    );
-  }
-
+  // En Firma de RRHH (derecha) dejamos el espacio limpio encima de la línea para que Camercloud estampe su QR en (x: 348, y: 92)
   page.drawLine({
     start: { x: leftLineX, y: bottomLineY },
     end: { x: leftLineX + sigLineW, y: bottomLineY },

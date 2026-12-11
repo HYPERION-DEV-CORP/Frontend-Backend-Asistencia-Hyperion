@@ -159,11 +159,11 @@ export class CamercloudService {
           padesConfiguration: {
             stamper: {
               page: 1,
-              type: 'QR_BARCODE128',
-              xAxis: 345,
-              yAxis: 22,
-              textLine1: 'Firmado Digitalmente mediante Camercloud',
-              textLine2: 'Validez Legal SUNAFIL / ISO 27001',
+              type: 'QR',
+              xAxis: 348,
+              yAxis: 92,
+              textLine1: 'Firmado Digitalmente - RR.HH.',
+              textLine2: 'Camercloud PAdES-B / SUNAFIL',
             },
           },
         },
