@@ -16,6 +16,7 @@ import {
   Building2,
   SliceIcon,
   Settings,
+  Signature,
 } from 'lucide-react';
 
 interface NavItem {
@@ -72,6 +73,12 @@ const navItems: NavItem[] = [
     label: 'Configuración Empresa',
     href: '/dashboard/settings',
     icon: Settings,
+  },
+  {
+    label: 'Configuración de Firmas',
+    href: '/dashboard/settings/signatures',
+    icon: Signature,
+    badge: 'Camercloud',
   },
 ];
 
@@ -147,7 +154,11 @@ export default function Sidebar() {
 
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname.startsWith(item.href);
+          // Evita que '/dashboard/settings' quede activo cuando estás en '/dashboard/settings/signatures'
+          const isActive =
+            item.href === '/dashboard/settings'
+              ? pathname === '/dashboard/settings'
+              : pathname.startsWith(item.href);
 
           return (
             <Link
