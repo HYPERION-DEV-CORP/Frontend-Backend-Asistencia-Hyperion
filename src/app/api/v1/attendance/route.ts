@@ -146,11 +146,63 @@ export async function POST(req: NextRequest) {
     // ---------------------------------------------------------
     // 2. VALIDACIÓN DE GEOCERCAS MULTI-SEDE Y TRABAJO REMOTO (100M)
     // ---------------------------------------------------------
+    let effectiveType = type || 'PRESENTIAL_QR';
     let homeOfficeRemaining = 0;
     let matchedLocationId: string | null = null;
     let matchedLocationName: string | null = null;
 
-    if (type === 'PRESENTIAL_QR') {
+    const activeLocations = company.authorizedLocations || [];
+    let closestLocation = activeLocations[0];
+    let closestDistance = Infinity;
+
+    for (const loc of activeLocations) {
+      const dist = calculateDistanceInMeters(
+        latitude,
+        longitude,
+        loc.latitude,
+        loc.longitude
+      );
+      if (dist < closestDistance) {
+        closestDistance = dist;
+        closestLocation = loc;
+      }
+      if (dist <= loc.radiusM) {
+        matchedLocationId = loc.id;
+        matchedLocationName = loc.name;
+        break;
+      }
+    }
+
+    // Evaluar también los puntos remotos registrados por el trabajador (HomeAddress)
+    let closestHome = user.homeAddresses[0];
+    let closestHomeDist = Infinity;
+    let matchedHome: (typeof user.homeAddresses)[0] | null = null;
+
+    for (const addr of user.homeAddresses) {
+      const allowedRadius = addr.radiusM || 100.0;
+      const dist = calculateDistanceInMeters(
+        latitude,
+        longitude,
+        addr.latitude,
+        addr.longitude
+      );
+      if (dist < closestHomeDist) {
+        closestHomeDist = dist;
+        closestHome = addr;
+      }
+      if (dist <= allowedRadius) {
+        matchedHome = addr;
+        break;
+      }
+    }
+
+    // Si no está en una sede física pero sí dentro de su punto remoto registrado,
+    // conmutar automáticamente a modalidad HOME_OFFICE
+    if (!matchedLocationName && matchedHome) {
+      effectiveType = 'HOME_OFFICE';
+    }
+
+    if (effectiveType === 'PRESENTIAL_QR') {
       if (!qrContent || qrContent !== company.qrSecret) {
         return NextResponse.json(
           { error: 'Código QR de oficina inválido' },
@@ -165,11 +217,9 @@ export async function POST(req: NextRequest) {
         'PRESENTIAL_NFC',
         'BIOMETRIC_FINGERPRINT',
         'FACIAL_RECOGNITION',
-      ].includes(type)
+      ].includes(effectiveType)
     ) {
-      const activeLocations = company.authorizedLocations || [];
-
-      if (activeLocations.length === 0) {
+      if (activeLocations.length === 0 && user.homeAddresses.length === 0) {
         return NextResponse.json(
           {
             error:
@@ -179,41 +229,27 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      let closestDistance = Infinity;
-      let closestLocation = activeLocations[0];
-
-      for (const loc of activeLocations) {
-        const dist = calculateDistanceInMeters(
-          latitude,
-          longitude,
-          loc.latitude,
-          loc.longitude
-        );
-        if (dist < closestDistance) {
-          closestDistance = dist;
-          closestLocation = loc;
-        }
-        if (dist <= loc.radiusM) {
-          matchedLocationId = loc.id;
-          matchedLocationName = loc.name;
-          break;
-        }
-      }
-
       if (!matchedLocationName) {
+        const remoteHint = closestHome
+          ? ` | Punto remoto más cercano: "${closestHome.alias || 'Casa'}" a ${Math.round(closestHomeDist)}m (Límite: ${closestHome.radiusM || 100}m).`
+          : '';
+        const officeHint = closestLocation
+          ? `Sede más cercana: "${closestLocation.name}" a ${Math.round(closestDistance)}m (Límite: ${closestLocation.radiusM}m).`
+          : 'Sin sedes presenciales cercanas.';
+
         return NextResponse.json(
           {
-            error: `Fuera de las instalaciones autorizadas. Sede más cercana: "${closestLocation.name}" a ${Math.round(closestDistance)}m (Límite: ${closestLocation.radiusM}m).`,
+            error: `Fuera de las instalaciones autorizadas. ${officeHint}${remoteHint}`,
           },
           { status: 403 }
         );
       }
-    } else if (type === 'HOME_OFFICE') {
-      if (!user.isRemoteAllowed) {
+    } else if (effectiveType === 'HOME_OFFICE') {
+      if (!user.isRemoteAllowed && user.homeAddresses.length === 0) {
         return NextResponse.json(
           {
             error:
-              'Su perfil no está autorizado para realizar trabajo remoto. Debe registrar su asistencia dentro de una sede autorizada.',
+              'Su perfil no está autorizado para realizar trabajo remoto. Registre primero su ubicación remota o acuda a una sede.',
           },
           { status: 403 }
         );
@@ -227,28 +263,6 @@ export async function POST(req: NextRequest) {
           },
           { status: 403 }
         );
-      }
-
-      let closestHome = user.homeAddresses[0];
-      let closestHomeDist = Infinity;
-      let matchedHome: (typeof user.homeAddresses)[0] | null = null;
-
-      for (const addr of user.homeAddresses) {
-        const allowedRadius = addr.radiusM || 100.0;
-        const dist = calculateDistanceInMeters(
-          latitude,
-          longitude,
-          addr.latitude,
-          addr.longitude
-        );
-        if (dist < closestHomeDist) {
-          closestHomeDist = dist;
-          closestHome = addr;
-        }
-        if (dist <= allowedRadius) {
-          matchedHome = addr;
-          break;
-        }
       }
 
       if (!matchedHome) {
@@ -269,13 +283,13 @@ export async function POST(req: NextRequest) {
       );
 
       const homeOfficeCount = await prisma.attendanceRecord.count({
-      where: {
-        userId: user.id,
-        type: 'HOME_OFFICE',
-        status: { in: ['PRESENT', 'LATE'] },
-        date: { gte: startOfMonth, lte: endOfMonth },
-      },
-    });
+        where: {
+          userId: user.id,
+          type: 'HOME_OFFICE',
+          status: { in: ['PRESENT', 'LATE'] },
+          date: { gte: startOfMonth, lte: endOfMonth },
+        },
+      });
 
       if (
         homeOfficeCount >= user.homeOfficeQuota &&
@@ -362,14 +376,14 @@ export async function POST(req: NextRequest) {
           locationId: matchedLocationId,
           date: today,
           checkIn: serverTimestamp,
-          type,
+          type: effectiveType,
           status,
           lateMinutes,
           latitude,
           longitude,
           employeeSignature: signature || user.signatureBase64 || null,
           observations:
-            type === 'HOME_OFFICE'
+            effectiveType === 'HOME_OFFICE'
               ? matchedLocationName || 'Trabajo Remoto (Domicilio Verificado)'
               : matchedLocationName
                 ? `Sede: ${matchedLocationName}`
@@ -385,7 +399,7 @@ export async function POST(req: NextRequest) {
         lateMinutes,
         locationName: matchedLocationName || 'Trabajo Remoto',
         homeOfficeRemaining:
-          type === 'HOME_OFFICE' ? homeOfficeRemaining : undefined,
+          effectiveType === 'HOME_OFFICE' ? homeOfficeRemaining : undefined,
         record,
       });
     }
@@ -406,7 +420,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (!lunchDays.includes(dayOfWeek)) {
+      if (dayOfWeek === 6 || !lunchDays.includes(dayOfWeek)) {
         return NextResponse.json(
           {
             error:
@@ -538,14 +552,35 @@ export async function POST(req: NextRequest) {
       }
 
       const isSaturday = dayOfWeek === 6;
-      const checkInEndMin = toTotalMinutes(checkInEndStr, 11 * 60 + 59);
+      const [workHour, workMin] = parseTimeHHMM(user.workStartTime, 9, 0);
+      const hasLunchToday = !isSaturday && lunchDays.includes(dayOfWeek);
+      const userHoursPerDay = user.payrollPolicy?.hoursPerDay || 8.0;
+
+      const effectiveDayHours = isSaturday ? saturdayWorkHours : userHoursPerDay;
+      const lunchMinutesToday = hasLunchToday ? lunchDurationMinutes : 0;
+
+      const expectedStart = buildPeruDateTime(dayKey, workHour, workMin);
+      const officialCheckOut = new Date(
+        expectedStart.getTime() +
+          (Math.round(effectiveDayHours * 60) + lunchMinutesToday) * 60_000
+      );
+
       const checkOutStartMin = toTotalMinutes(checkOutStartStr, 17 * 60);
 
       if (isSaturday) {
-        if (totalMinutes <= checkInEndMin) {
+        // Jornada sabatina continua (4h 30m: ej. 09:00 a 13:30) sin refrigerio
+        const satPeruDate = new Date(officialCheckOut.getTime() - 5 * 60 * 60 * 1000);
+        const satOutLabel = `${String(satPeruDate.getUTCHours()).padStart(2, '0')}:${String(
+          satPeruDate.getUTCMinutes()
+        ).padStart(2, '0')}`;
+
+        if (serverTimestamp < officialCheckOut) {
+          const remainingSatMin = Math.ceil(
+            (officialCheckOut.getTime() - serverTimestamp.getTime()) / 60_000
+          );
           return NextResponse.json(
             {
-              error: `La marcación de salida los sábados inicia después de las ${checkInEndStr}.`,
+              error: `Jornada sabatina (${effectiveDayHours}h): la salida se habilita a partir de las ${satOutLabel} (faltan ${remainingSatMin} min).`,
             },
             { status: 400 }
           );
@@ -560,19 +595,6 @@ export async function POST(req: NextRequest) {
           );
         }
       }
-
-      const [workHour, workMin] = parseTimeHHMM(user.workStartTime, 9, 0);
-      const hasLunchToday = lunchDays.includes(dayOfWeek);
-      const userHoursPerDay = user.payrollPolicy?.hoursPerDay || 8.0;
-
-      const effectiveDayHours = isSaturday ? saturdayWorkHours : userHoursPerDay;
-      const lunchMinutesToday = hasLunchToday ? lunchDurationMinutes : 0;
-
-      const expectedStart = buildPeruDateTime(dayKey, workHour, workMin);
-      const officialCheckOut = new Date(
-        expectedStart.getTime() +
-        (Math.round(effectiveDayHours * 60) + lunchMinutesToday) * 60_000
-      );
 
       const [winStartH, winStartM] = parseTimeHHMM(lunchWindowStartStr, 13, 0);
       const defaultLunchStart = buildPeruDateTime(dayKey, winStartH, winStartM);
