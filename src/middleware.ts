@@ -32,6 +32,35 @@ export async function middleware(req: NextRequest) {
     return applyCorsHeaders(new NextResponse(null, { status: 204 }), origin);
   }
 
+  // 1.5. Rutas de firma digital DNIe 3.0 desde la App Móvil (aceptan Bearer JWT de trabajador o cookie)
+  const isTareoSignRoute = /^\/api\/(v1\/)?tareos\/[^/]+\/sign\/(prepare|complete)$/.test(pathname);
+  if (isTareoSignRoute) {
+    const authHeader = req.headers.get('authorization');
+    const bearerToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : null;
+    const rawToken = bearerToken || req.cookies.get('hyperion_session')?.value;
+
+    if (rawToken) {
+      try {
+        const { payload } = await jwtVerify(rawToken, secretKey);
+        const requestHeaders = new Headers(req.headers);
+        requestHeaders.set('x-auth-user-id', String(payload.userId || payload.sub || ''));
+        requestHeaders.set('x-auth-user-role', String(payload.role || ''));
+        requestHeaders.set('x-auth-company-id', String(payload.companyId || ''));
+
+        return applyCorsHeaders(
+          NextResponse.next({ request: { headers: requestHeaders } }),
+          origin
+        );
+      } catch {
+        // Si el endpoint valida el token con su propia lógica, dejar pasar al route.ts
+      }
+    }
+
+    return applyCorsHeaders(NextResponse.next(), origin);
+  }
+
   // 2. Rutas públicas de API usadas por la App Móvil / Web
   const isPublicMobileApi =
     pathname.startsWith('/api/v1/auth/') ||

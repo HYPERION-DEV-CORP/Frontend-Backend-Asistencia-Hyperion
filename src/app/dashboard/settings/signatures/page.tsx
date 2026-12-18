@@ -11,8 +11,11 @@ import {
   CheckCircle2,
   UserCheck,
   Building2,
+  Cpu,
+  Download,
 } from 'lucide-react';
-
+import { requestExternalDnieSignature } from '@/lib/hyperionSignerClient';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 interface SignaturePadBoxProps {
   title: string;
   subtitle: string;
@@ -172,6 +175,27 @@ function SignaturePadBox({
   );
 }
 
+// Genera un PDF mínimo válido en Base64 para probar el flujo de firma sin depender de archivos externos
+async function createSamplePdfBase64(): Promise<string> {
+  const pdfDoc = await PDFDocument.create();
+  const page = pdfDoc.addPage([595, 842]);
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  page.drawText('Documento de Prueba - Marcador de Asistencia Hyperion', {
+    x: 50,
+    y: 750,
+    size: 14,
+    font,
+  });
+
+const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
+  let binary = '';
+  for (let i = 0; i < pdfBytes.byteLength; i++) {
+    binary += String.fromCharCode(pdfBytes[i]);
+  }
+  return btoa(binary);
+}
+
 export default function SignaturesConfigPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -197,6 +221,11 @@ export default function SignaturesConfigPage() {
   const [personalFullName, setPersonalFullName] = useState('');
   const [personalSignerRoleLabel, setPersonalSignerRoleLabel] = useState('');
   const [personalSignature, setPersonalSignature] = useState<string | null>(null);
+
+  // Estado para prueba de firma externa con DNIe 3.0 + TSA
+  const [testingDnie, setTestingDnie] = useState(false);
+  const [signedTestPdfB64, setSignedTestPdfB64] = useState<string | null>(null);
+  const [signedTestRef, setSignedTestRef] = useState<string | null>(null);
 
   useEffect(() => {
     const loadConfig = async () => {
@@ -278,6 +307,62 @@ export default function SignaturesConfigPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  // Prueba de comunicación con el Servicio de Firmas (DNIe 3.0 local + extensión TSA)
+  const handleTestDnieSignature = async () => {
+    setTestingDnie(true);
+    setSignedTestPdfB64(null);
+    setSignedTestRef(null);
+
+    try {
+      const testDocId = `TEST-${Date.now()}`;
+      const samplePdfBase64 = await createSamplePdfBase64(); // <-- Agregar await aquí
+
+      const result = await requestExternalDnieSignature({
+        documentId: testDocId,
+        fileName: `Prueba_Asistencia_${testDocId}.pdf`,
+        pdfBase64: samplePdfBase64,
+        visualConfig: {
+          page: 1,
+          x: 50,
+          y: 620,
+          width: 240,
+          height: 60,
+          reason: 'Prueba de Firma DNIe 3.0 + TSA desde Marcador',
+          location: 'Ica, Perú',
+        },
+      });
+
+      setSignedTestPdfB64(result.signedPdfBase64);
+      setSignedTestRef(result.tsaRef || 'OK');
+      alert('¡Firma con DNIe 3.0 y sello TSA completados con éxito!');
+    } catch (error) {
+      console.error('Error en prueba de firma DNIe:', error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo completar la firma con el servicio externo.'
+      );
+    } finally {
+      setTestingDnie(false);
+    }
+  };
+
+  const handleDownloadSignedTest = () => {
+    if (!signedTestPdfB64) return;
+    const byteCharacters = atob(signedTestPdfB64);
+    const byteNumbers = new Array(byteCharacters.length);
+    for (let i = 0; i < byteCharacters.length; i++) {
+      byteNumbers[i] = byteCharacters.charCodeAt(i);
+    }
+    const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Documento_Firmado_DNIe_TSA_${Date.now()}.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const inputClass =
@@ -492,6 +577,54 @@ export default function SignaturesConfigPage() {
           </div>
         </div>
       )}
+
+      {/* 4. Prueba de Conexión con Servicio de Firma DNIe 3.0 + TSA */}
+      <div className="bg-slate-950 border border-[#00BFA5]/30 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-5 h-5 text-[#00BFA5]" />
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                4. Prueba de Firma Hardware con DNIe 3.0 + Sello TSA
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Conecta con el servicio de firmas externo para firmar con lector Hyperion local y extender a PAdES-LTA.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTestDnieSignature}
+              disabled={testingDnie}
+              className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-lg transition cursor-pointer disabled:opacity-50"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {testingDnie ? 'Procesando en Servicio de Firmas...' : 'Probar Firma DNIe + TSA'}
+            </button>
+
+            {signedTestPdfB64 && (
+              <button
+                type="button"
+                onClick={handleDownloadSignedTest}
+                className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-[#00BFA5] border border-[#00BFA5]/40 text-xs font-bold px-4 py-2.5 rounded-lg transition cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                Descargar PDF Firmado
+              </button>
+            )}
+          </div>
+        </div>
+
+        {signedTestPdfB64 && (
+          <div className="rounded-lg bg-emerald-950/40 border border-emerald-700/50 p-3 text-xs text-emerald-300 flex items-center justify-between">
+            <span>
+              Documento firmado correctamente con chip DNIe 3.0 y sellado con TSA (Ref: <strong>{signedTestRef}</strong>).
+            </span>
+          </div>
+        )}
+      </div>
     </form>
   );
 }
