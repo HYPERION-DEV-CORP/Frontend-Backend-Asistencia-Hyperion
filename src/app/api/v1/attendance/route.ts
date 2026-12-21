@@ -67,6 +67,15 @@ export async function POST(req: NextRequest) {
     const serverTimestamp = new Date();
     const { dayKey, dayDate: today, dayOfWeek, totalMinutes } = getPeruParts(serverTimestamp);
 
+    console.log('[ATTENDANCE GPS]', {
+      userId,
+      type,
+      actionType,
+      latitude,
+      longitude,
+      dayKey,
+    });
+
     // 1. BUSCAR TRABAJADOR, SEDES ACTIVAS Y CONFIGURACIÓN DINÁMICA DE SU EMPRESA
     const user = await prisma.user.findFirst({
       where: { OR: [{ id: userId }, { dni: userId }] },
@@ -196,9 +205,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Si no está en una sede física pero sí dentro de su punto remoto registrado,
-    // conmutar automáticamente a modalidad HOME_OFFICE
-    if (!matchedLocationName && matchedHome) {
+    // Solo evaluar/permitir HOME_OFFICE cuando el trabajador eligió expresamente
+    // modalidad remota (no convertir una marcación PRESENCIAL en HOME_OFFICE)
+    const isPresentialRequested = [
+      'PRESENTIAL_QR',
+      'PRESENTIAL_NFC',
+      'BIOMETRIC_FINGERPRINT',
+      'FACIAL_RECOGNITION',
+    ].includes(effectiveType);
+
+    if (!isPresentialRequested && !matchedLocationName && matchedHome) {
       effectiveType = 'HOME_OFFICE';
     }
 
