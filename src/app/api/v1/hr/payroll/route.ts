@@ -198,8 +198,16 @@ export async function GET(request: Request) {
         }
       }
 
-      // Días computables pagados: Días trabajados + Domingos (tope 30 días comerciales en Perú)
-      const computableDays = Math.min(daysInMonth, workedDays + totalSundaysInMonth);
+      // Domingos efectivos (DSR): solo corresponden si el trabajador tuvo días laborados en el mes
+      // (o si no está sujeto a fiscalización, ya que workedDays se llena automático arriba)
+      const effectiveSundays = workedDays > 0 ? totalSundaysInMonth : 0;
+
+      // Días computables pagados: Días trabajados + Domingos efectivos (tope 30 días comerciales en Perú)
+      // Días computables pagados: si no tiene faltas y asistió en el mes, se liquida el mes completo (30 días)
+      const computableDays =
+        absenceDays === 0 && workedDays > 0
+          ? daysInMonth
+          : Math.min(daysInMonth, workedDays + effectiveSundays);
       const earnedBaseSalary = Math.round(computableDays * dailyRate * 100) / 100;
 
       const lateDiscount = Math.round(totalLateMinutes * minuteRate * 100) / 100;
@@ -233,7 +241,7 @@ export async function GET(request: Request) {
         dailyRate: Math.round(dailyRate * 100) / 100,
         hourlyRate: Math.round(hourlyRate * 100) / 100,
         workedDays,
-        sundaysCount: totalSundaysInMonth,
+        sundaysCount: effectiveSundays,
         computableDays,
         absenceDays,
         earnedBaseSalary,

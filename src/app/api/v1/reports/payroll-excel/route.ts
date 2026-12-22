@@ -41,8 +41,12 @@ export async function GET(req: NextRequest) {
     const queryEnd = monthEnd > cutoffEnd ? monthEnd : cutoffEnd;
 
     let totalSundaysInMonth = 0;
-    const dayCursor = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth(), monthStart.getUTCDate()));
-    const dayLimit = new Date(Date.UTC(monthEnd.getUTCFullYear(), monthEnd.getUTCMonth(), monthEnd.getUTCDate()));
+    const dayCursor = new Date(
+      Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth(), monthStart.getUTCDate())
+    );
+    const dayLimit = new Date(
+      Date.UTC(monthEnd.getUTCFullYear(), monthEnd.getUTCMonth(), monthEnd.getUTCDate())
+    );
     while (dayCursor <= dayLimit) {
       if (dayCursor.getUTCDay() === 0) totalSundaysInMonth++;
       dayCursor.setUTCDate(dayCursor.getUTCDate() + 1);
@@ -75,7 +79,9 @@ export async function GET(req: NextRequest) {
       { header: 'Desc. Tardanza (S/)', key: 'lateDiscount', width: 18 },
       { header: 'Total H.E. (S/)', key: 'totalOvertimePay', width: 16 },
       { header: 'Bruto Comp. (S/)', key: 'grossSalary', width: 17 },
-      { header: 'AFP/ONP 13% (S/)', key: 'pensionDiscount', width: 18 },
+      { header: 'Sistema Pens.', key: 'pensionSystem', width: 14 },
+      { header: 'Tasa (%)', key: 'pensionRate', width: 10 },
+      { header: 'AFP / ONP (S/)', key: 'pensionDiscount', width: 18 },
       { header: 'Neto a Pagar (S/)', key: 'netSalary', width: 18 },
     ];
 
@@ -86,6 +92,7 @@ export async function GET(req: NextRequest) {
       const hoursPerDay = policy?.hoursPerDay || 8.0;
       const factor25 = policy?.overtimeFirst2HoursRate || 1.25;
       const factor35 = policy?.overtimeNextHoursRate || 1.35;
+      const pensionSystem = u.pensionSystem || 'AFP';
       const pensionRate = u.pensionRate ?? 13.0;
 
       const dailyRate = baseSalary > 0 ? baseSalary / daysInMonth : 0;
@@ -103,12 +110,16 @@ export async function GET(req: NextRequest) {
       });
 
       let workedDays = 0;
+      let absenceDays = 0;
+
       if (!u.isSubjectToSupervision) {
         workedDays = daysInMonth - totalSundaysInMonth;
       } else {
         monthRecords.forEach((r) => {
           if (new Date(r.date).getUTCDay() === 0) return;
-          if (
+          if (r.status === 'ABSENT') {
+            absenceDays += 1;
+          } else if (
             (r.status === 'PRESENT' || r.status === 'LATE' || r.status === 'HOLIDAY') &&
             (r.checkIn || r.status === 'HOLIDAY')
           ) {
@@ -130,7 +141,15 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      const computableDays = Math.min(daysInMonth, workedDays + totalSundaysInMonth);
+      // Domingos efectivos (DSR): solo corresponden si el trabajador tuvo días laborados en el mes
+      const effectiveSundays = workedDays > 0 ? totalSundaysInMonth : 0;
+
+      // Días computables pagados: si no tiene faltas y asistió en el mes, se liquida el mes completo (30 días)
+      const computableDays =
+        absenceDays === 0 && workedDays > 0
+          ? daysInMonth
+          : Math.min(daysInMonth, workedDays + effectiveSundays);
+
       const earnedBaseSalary = Math.round(computableDays * dailyRate * 100) / 100;
       const lateDiscount = Math.round(totalLateMinutes * minuteRate * 100) / 100;
       const overtime25Pay = Math.round(totalOvertime25Minutes * (minuteRate * factor25) * 100) / 100;
@@ -149,12 +168,14 @@ export async function GET(req: NextRequest) {
         jobTitle: u.jobTitle,
         baseSalary,
         workedDays,
-        sundaysCount: totalSundaysInMonth,
+        sundaysCount: effectiveSundays,
         computableDays,
         earnedBaseSalary,
         lateDiscount,
         totalOvertimePay,
         grossSalary,
+        pensionSystem,
+        pensionRate,
         pensionDiscount,
         netSalary,
       });
@@ -170,11 +191,13 @@ export async function GET(req: NextRequest) {
       ].forEach((col) => {
         row.getCell(col).numFmt = '"S/"#,##0.00';
       });
+
+      row.getCell('pensionRate').numFmt = '0.00"%"';
     });
 
     worksheet.autoFilter = {
       from: { row: 1, column: 1 },
-      to: { row: users.length + 1, column: 13 },
+      to: { row: users.length + 1, column: 15 },
     };
 
     const headerRow = worksheet.getRow(1);

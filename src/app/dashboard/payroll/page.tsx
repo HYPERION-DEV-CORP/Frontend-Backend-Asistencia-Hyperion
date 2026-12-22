@@ -294,7 +294,7 @@ export default function PayrollPage() {
             Cálculo de Planilla y Pre-Nómina Mensual
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Hyperion Digital Security S.A.C. | RUC: 20608810987 — Días efectivos, corte 28-27 y retención AFP/ONP (13%)
+            Hyperion Digital Security S.A.C. | RUC: 20608810987 — Días efectivos, corte 28-27 y retención AFP/ONP personalizada
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -408,7 +408,7 @@ export default function PayrollPage() {
               <th className="px-4 py-3">Tardanzas / Perm.</th>
               <th className="px-4 py-3">Horas Extras</th>
               <th className="px-4 py-3">Bruto Comp.</th>
-              <th className="px-4 py-3">AFP/ONP (13%)</th>
+              <th className="px-4 py-3">AFP / ONP</th>
               <th className="px-4 py-3 text-right">Neto a Pagar</th>
               <th className="px-4 py-3 text-center">Tareo SUNAFIL</th>
             </tr>

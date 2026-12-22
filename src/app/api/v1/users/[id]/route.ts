@@ -83,6 +83,8 @@ export async function PUT(
       payrollPolicyId,
       avatarUrl,
       boundDeviceId,
+      pensionSystem,
+      pensionRate,
     } = body;
 
     const updatedUser = await prisma.user.update({
@@ -124,6 +126,8 @@ export async function PUT(
         ...(boundDeviceId !== undefined
           ? { boundDeviceId: boundDeviceId || null }
           : {}),
+        ...(pensionSystem !== undefined ? { pensionSystem } : {}),
+        ...(pensionRate !== undefined ? { pensionRate: Number(pensionRate) } : {}),
       },
       include: {
         payrollPolicy: true,

@@ -54,6 +54,8 @@ interface User {
   payrollPolicyId?: string | null;
   payrollPolicy?: PayrollPolicyOption | null;
   active?: boolean;
+  pensionSystem?: string;
+  pensionRate?: number;
 }
 
 export default function UsersAdminPage() {
@@ -80,6 +82,8 @@ export default function UsersAdminPage() {
     homeOfficeQuota: 4,
     baseSalary: 1500,
     payrollPolicyId: '',
+    pensionSystem: 'AFP',
+    pensionRate: 11.37,
   });
 
   const fetchUsers = async () => {
@@ -126,6 +130,8 @@ export default function UsersAdminPage() {
       homeOfficeQuota: 4,
       baseSalary: 1500,
       payrollPolicyId: '',
+      pensionSystem: 'AFP',
+      pensionRate: 13,
     });
     setShowModal(true);
   };
@@ -147,6 +153,8 @@ export default function UsersAdminPage() {
       homeOfficeQuota: user.homeOfficeQuota || 4,
       baseSalary: user.baseSalary || 0,
       payrollPolicyId: user.payrollPolicyId || '',
+      pensionSystem: user.pensionSystem || 'AFP',
+      pensionRate: user.pensionRate ?? 13,
     });
     setShowModal(true);
   };
@@ -690,6 +698,54 @@ export default function UsersAdminPage() {
                     className={inputClass}
                     value={formData.baseSalary}
                     onChange={(e) => setFormData({ ...formData, baseSalary: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              {/* SISTEMA PENSIONARIO (AFP / ONP) */}
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                    Sistema Pensionario
+                  </label>
+                  <select
+                    className={inputClass}
+                    value={formData.pensionSystem}
+                    onChange={(e) => {
+                      const sys = e.target.value;
+                      let defaultRate = formData.pensionRate;
+                      if (sys === 'ONP') defaultRate = 13.0;
+                      else if (sys === 'NONE') defaultRate = 0.0;
+                      else if (sys === 'AFP' && defaultRate === 13.0) defaultRate = 11.37;
+                      setFormData({
+                        ...formData,
+                        pensionSystem: sys,
+                        pensionRate: defaultRate,
+                      });
+                    }}
+                  >
+                    <option value="AFP">AFP (SPP)</option>
+                    <option value="ONP">ONP (SNP - 13%)</option>
+                    <option value="NONE">Ninguno (0%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                    Tasa Retención (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="25"
+                    required
+                    disabled={formData.pensionSystem === 'NONE'}
+                    placeholder="Ej: 11.37"
+                    className={`${inputClass} font-mono disabled:opacity-50`}
+                    value={formData.pensionRate}
+                    onChange={(e) =>
+                      setFormData({ ...formData, pensionRate: Number(e.target.value) })
+                    }
                   />
                 </div>
               </div>
