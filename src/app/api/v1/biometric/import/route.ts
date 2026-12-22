@@ -22,6 +22,38 @@ const formatTimePeru = (date: Date | null | undefined) => {
   });
 };
 
+const parsePeruDateTime = (dateStr: string, timeStr: string | null | undefined): Date | null => {
+  if (!timeStr) return null;
+  const clean = timeStr.trim();
+  if (!clean) return null;
+  const parts = clean.split(':');
+  if (parts.length < 2) return null;
+  const hh = parts[0].padStart(2, '0');
+  const mm = parts[1].padStart(2, '0');
+  const ss = parts[2] ? parts[2].padStart(2, '0') : '00';
+  const d = new Date(`${dateStr}T${hh}:${mm}:${ss}-05:00`);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+const splitCsvLine = (line: string, delimiter: string): string[] => {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (ch === delimiter && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+};
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
@@ -38,7 +70,7 @@ export async function POST(req: NextRequest) {
 
     if (!file) {
       return NextResponse.json(
-        { error: 'No se recibió el archivo del biométrico (.txt)' },
+        { error: 'No se recibió el archivo del biométrico (.txt o .csv)' },
         { status: 400 }
       );
     }
@@ -72,7 +104,7 @@ export async function POST(req: NextRequest) {
 
     await assertModuleEnabled(company.id, 'BIOMETRIC_SYNC');
 
-    // 1. Decodificar archivo (UTF-16LE con BOM como ALOG_001.txt o UTF-8)
+    // 1. Decodificar archivo (UTF-16LE con BOM como ALOG_001.txt o UTF-8 con/sin BOM)
     const arrayBuffer = await file.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);
     let content = '';
@@ -83,13 +115,231 @@ export async function POST(req: NextRequest) {
     } else {
       content = new TextDecoder('utf-8').decode(bytes);
     }
+    // Quitar posible BOM UTF-8
+    content = content.replace(/^\uFEFF/, '');
 
-    // 2. Parsear líneas tabuladas y aplicar filtro de rango de meses si corresponde
     const lines = content
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => l.length > 0);
 
+    if (lines.length === 0) {
+      return NextResponse.json({ error: 'El archivo está vacío.' }, { status: 400 });
+    }
+
+    const users = await prisma.user.findMany({
+      where: { companyId: company.id },
+      include: { payrollPolicy: true },
+    });
+
+    // Detectar si es el CSV editable (DNI,Fecha,HoraIngreso,...)
+    const firstLineUpper = lines[0].toUpperCase();
+    const isCsvFormat =
+      file.name.toLowerCase().endsWith('.csv') ||
+      (firstLineUpper.startsWith('DNI') && firstLineUpper.includes('FECHA'));
+
+    // =========================================================================
+    // MODO A: IMPORTACIÓN DESDE CSV (DNI,Fecha,HoraIngreso,InicioRefrigerio,FinRefrigerio,HoraSalida,Modalidad,Observacion)
+    // =========================================================================
+    if (isCsvFormat) {
+      const delimiter = lines[0].includes(';') ? ';' : ',';
+      let importedCount = 0;
+      let mergedCount = 0;
+      let unchangedCount = 0;
+      let skippedProtectedCount = 0;
+      const unmappedUsers = new Map<string, { enNo: string; deviceName: string; count: number }>();
+
+      for (let i = 0; i < lines.length; i++) {
+        const cols = splitCsvLine(lines[i], delimiter);
+        if (i === 0 && cols[0].toUpperCase() === 'DNI') continue;
+        if (cols.length < 2) continue;
+
+        const dni = (cols[0] || '').trim();
+        const dateStr = (cols[1] || '').trim(); // YYYY-MM-DD
+        if (!dni || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+
+        if (minDateStr && dateStr < minDateStr) continue;
+        if (maxDateStr && dateStr > maxDateStr) continue;
+
+        const user = users.find((u) => u.dni === dni);
+        if (!user) {
+          const existing = unmappedUsers.get(dni);
+          unmappedUsers.set(dni, {
+            enNo: dni,
+            deviceName: 'CSV Manual',
+            count: (existing?.count || 0) + 1,
+          });
+          continue;
+        }
+
+        const recordDate = new Date(`${dateStr}T00:00:00.000Z`);
+
+        const closedPeriod = await prisma.payrollPeriod.findFirst({
+          where: {
+            companyId: company.id,
+            status: 'CLOSED',
+            startDate: { lte: recordDate },
+            endDate: { gte: recordDate },
+          },
+        });
+        if (closedPeriod) {
+          skippedProtectedCount++;
+          continue;
+        }
+
+        const finalCheckIn = parsePeruDateTime(dateStr, cols[2]);
+        let finalLunchStart = parsePeruDateTime(dateStr, cols[3]);
+        let finalLunchEnd = parsePeruDateTime(dateStr, cols[4]);
+        const finalCheckOut = parsePeruDateTime(dateStr, cols[5]);
+        const rawMode = (cols[6] || 'PRESENCIAL').toUpperCase();
+        const csvObs = (cols[7] || '').trim();
+
+        const recordType =
+          rawMode === 'HOME_OFFICE' || rawMode === 'REMOTO'
+            ? 'HOME_OFFICE'
+            : 'BIOMETRIC_FINGERPRINT';
+
+        // Autocompletar refrigerio 13:00-14:00 en L-V si vino vacío pero hay entrada y salida
+        const isWeekday = recordDate.getUTCDay() >= 1 && recordDate.getUTCDay() <= 5;
+        const defaultLunchStart = new Date(`${dateStr}T13:00:00-05:00`);
+        const defaultLunchEnd = new Date(`${dateStr}T14:00:00-05:00`);
+        if (
+          isWeekday &&
+          !finalLunchStart &&
+          !finalLunchEnd &&
+          finalCheckIn &&
+          finalCheckOut &&
+          finalCheckIn < defaultLunchStart &&
+          finalCheckOut > defaultLunchEnd
+        ) {
+          finalLunchStart = defaultLunchStart;
+          finalLunchEnd = defaultLunchEnd;
+        }
+
+        // Recalcular tardanza y horas extras
+        let lateMinutes = 0;
+        let status: 'PRESENT' | 'LATE' = 'PRESENT';
+        const [wH, wM] = (user.workStartTime || '09:00').split(':').map(Number);
+
+        if (finalCheckIn) {
+          const expectedStart = new Date(
+            `${dateStr}T${String(wH).padStart(2, '0')}:${String(wM).padStart(2, '0')}:00-05:00`
+          );
+          const graceLimit = new Date(
+            expectedStart.getTime() + (user.toleranceMinutes || 10) * 60 * 1000
+          );
+          if (finalCheckIn > graceLimit) {
+            status = 'LATE';
+            const totalDiff = Math.floor((finalCheckIn.getTime() - expectedStart.getTime()) / 60000);
+            lateMinutes = Math.max(0, totalDiff - (user.toleranceMinutes || 10));
+          }
+        }
+
+        let totalOvertimeMinutes = 0;
+        let overtime25Minutes = 0;
+        let overtime35Minutes = 0;
+        const hoursPerDay = user.payrollPolicy?.hoursPerDay || 8.0;
+
+        if (finalCheckOut) {
+          const isSaturday = recordDate.getUTCDay() === 6;
+          const expectedStart = new Date(
+            `${dateStr}T${String(wH).padStart(2, '0')}:${String(wM).padStart(2, '0')}:00-05:00`
+          );
+          const officialOut = isSaturday
+            ? new Date(expectedStart.getTime() + 4.5 * 3600 * 1000)
+            : new Date(expectedStart.getTime() + (hoursPerDay + 1.0) * 3600 * 1000);
+
+          if (finalCheckOut > officialOut) {
+            const rawOt = Math.floor((finalCheckOut.getTime() - officialOut.getTime()) / 60000);
+            totalOvertimeMinutes = Math.max(0, rawOt - lateMinutes);
+            overtime25Minutes = Math.min(totalOvertimeMinutes, 120);
+            overtime35Minutes = Math.max(0, totalOvertimeMinutes - 120);
+          }
+        }
+
+        const existingRecord = await prisma.attendanceRecord.findUnique({
+          where: { userId_date: { userId: user.id, date: recordDate } },
+        });
+
+        const obsText = csvObs
+          ? `CSV (${file.name}): ${csvObs}`
+          : `CSV (${file.name}): IN ${formatTimePeru(finalCheckIn)} | OUT ${formatTimePeru(finalCheckOut)}`;
+
+        if (existingRecord) {
+          await prisma.attendanceRecord.update({
+            where: { id: existingRecord.id },
+            data: {
+              checkIn: finalCheckIn ?? existingRecord.checkIn,
+              lunchStart: finalLunchStart ?? existingRecord.lunchStart,
+              lunchEnd: finalLunchEnd ?? existingRecord.lunchEnd,
+              checkOut: finalCheckOut ?? existingRecord.checkOut,
+              type: recordType,
+              status,
+              lateMinutes,
+              overtimeMinutes: totalOvertimeMinutes,
+              overtime25Minutes,
+              overtime35Minutes,
+              observations: obsText,
+            },
+          });
+          mergedCount++;
+        } else {
+          await prisma.attendanceRecord.create({
+            data: {
+              userId: user.id,
+              date: recordDate,
+              checkIn: finalCheckIn,
+              lunchStart: finalLunchStart,
+              lunchEnd: finalLunchEnd,
+              checkOut: finalCheckOut,
+              type: recordType,
+              status,
+              lateMinutes,
+              overtimeMinutes: totalOvertimeMinutes,
+              overtime25Minutes,
+              overtime35Minutes,
+              latitude: company.officeLat,
+              longitude: company.officeLng,
+              observations: obsText,
+            },
+          });
+          importedCount++;
+        }
+      }
+
+      if (importedCount === 0 && mergedCount === 0 && unmappedUsers.size === 0) {
+        return NextResponse.json(
+          { error: 'El archivo CSV no contiene marcaciones válidas para el periodo seleccionado.' },
+          { status: 400 }
+        );
+      }
+
+      if (adminId && (importedCount > 0 || mergedCount > 0)) {
+        await prisma.auditLog.create({
+          data: {
+            performedById: adminId,
+            entity: 'ATTENDANCE_RECORD',
+            entityId: file.name,
+            action: 'IMPORT_BIOMETRIC_CSV',
+            newValue: `Nuevos: ${importedCount}, Actualizados: ${mergedCount}, Omitidos: ${skippedProtectedCount}`,
+            reason: 'Importación manual desde archivo CSV',
+          },
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        importedDays: importedCount,
+        mergedDays: mergedCount,
+        unchangedDays: unchangedCount,
+        skippedProtectedDays: skippedProtectedCount,
+        unmappedUsers: Array.from(unmappedUsers.values()),
+      });
+    }
+
+    // =========================================================================
+    // MODO B: IMPORTACIÓN DESDE TXT DEL RELOJ BIOMÉTRICO (ALOG_001.txt)
+    // =========================================================================
     const punches: RawPunch[] = [];
 
     for (let i = 0; i < lines.length; i++) {
@@ -128,12 +378,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Obtener usuarios de la empresa para emparejar EnNo -> User
-    const users = await prisma.user.findMany({
-      where: { companyId: company.id },
-      include: { payrollPolicy: true },
-    });
-
     const resolveUser = (enNo: string) => {
       const paddedEnNo = enNo.padStart(8, '0');
 
@@ -150,7 +394,6 @@ export async function POST(req: NextRequest) {
       return null;
     };
 
-    // 4. Agrupar marcaciones por (enNo + Fecha YYYY-MM-DD)
     const dailyGroups = new Map<
       string,
       { enNo: string; deviceName: string; dateStr: string; items: RawPunch[] }
@@ -204,7 +447,6 @@ export async function POST(req: NextRequest) {
 
       const recordDate = new Date(`${group.dateStr}T00:00:00.000Z`);
 
-      // Verificar si el período está CERRADO
       const closedPeriod = await prisma.payrollPeriod.findFirst({
         where: {
           companyId: company.id,
@@ -218,7 +460,6 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Ordenar y eliminar rebotes (< 5 minutos)
       const sorted = group.items.sort(
         (a, b) => a.timestamp.getTime() - b.timestamp.getTime()
       );
@@ -255,7 +496,6 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      // Proteger días con Licencia Sin Goce o ya rectificados manualmente por RRHH
       if (
         existingRecord?.observations?.includes('SIN GOCE') ||
         existingRecord?.isModifiedByHR
@@ -264,11 +504,9 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Fusión: "El que marcó primero gana" (Celular vs Biométrico)
       const finalCheckIn = pickEarliest(existingRecord?.checkIn, bioCheckIn);
       const finalCheckOut = pickEarliest(existingRecord?.checkOut, bioCheckOut);
 
-      // 👉 AQUÍ VA EL CÁLCULO AUTOMÁTICO DE REFRIGERIO (13:00 A 14:00 LUNES A VIERNES)
       const isWeekday = recordDate.getUTCDay() >= 1 && recordDate.getUTCDay() <= 5;
       const defaultLunchStart = new Date(`${group.dateStr}T13:00:00-05:00`);
       const defaultLunchEnd = new Date(`${group.dateStr}T14:00:00-05:00`);
@@ -289,7 +527,6 @@ export async function POST(req: NextRequest) {
         finalLunchEnd = defaultLunchEnd;
       }
 
-      // Idempotencia: si no hubo ningún cambio en marcas ni refrigerio y no estaba como ABSENT, omitir
       const sameIn =
         (existingRecord?.checkIn?.getTime() ?? null) === (finalCheckIn?.getTime() ?? null);
       const sameOut =
@@ -311,7 +548,6 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Recalcular Tardanza y Horas Extras sobre finalCheckIn y finalCheckOut
       let lateMinutes = 0;
       let status: 'PRESENT' | 'LATE' = 'PRESENT';
       const [wH, wM] = (user.workStartTime || '09:00').split(':').map(Number);
@@ -340,7 +576,6 @@ export async function POST(req: NextRequest) {
         const expectedStart = new Date(
           `${group.dateStr}T${String(wH).padStart(2, '0')}:${String(wM).padStart(2, '0')}:00-05:00`
         );
-        // Sábados: 09:00 a 13:30 (4.5 horas sin refrigerio) | Lunes a Viernes: 8h + 1h refrigerio
         const officialOut = isSaturday
           ? new Date(expectedStart.getTime() + 4.5 * 3600 * 1000)
           : new Date(expectedStart.getTime() + (hoursPerDay + 1.0) * 3600 * 1000);
