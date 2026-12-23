@@ -175,7 +175,11 @@ export default function PermissionsPage() {
     e.preventDefault();
     if (!approveTarget) return;
 
-    if (approveTarget.type !== 'OVERTIME_AUTH' && permitPayType === 'SUBJECT_TO_RECOVERY' && !recoveryDates.trim()) {
+    if (
+      approveTarget.type !== 'OVERTIME_AUTH' &&
+      permitPayType === 'SUBJECT_TO_RECOVERY' &&
+      !recoveryDates.trim()
+    ) {
       alert('Indique el/los días u horas en que se recuperará el permiso.');
       return;
     }
@@ -339,6 +343,8 @@ export default function PermissionsPage() {
         return 'Saldo de Vacaciones';
       case 'COMMISSION':
         return 'Comisión de Servicio Externo';
+      case 'BIRTHDAY_LEAVE':
+        return 'Día Libre por Cumpleaños (Beneficio Interno)';
       default:
         return type;
     }
@@ -362,9 +368,8 @@ export default function PermissionsPage() {
   const pendingCount = permissions.filter((p) => p.status === 'PENDING').length;
 
   const inputClass =
-    'w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-xs text-white placeholder:text-slate-500 focus:border-[#00BFA5] focus:outline-none';
+    'w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-xs text-white placeholder:text-slate-500 focus:border-[#00BFA5] focus:outline-none [color-scheme:dark] cursor-pointer';
 
-  // Renderizador fiel a los 3 formatos oficiales (SGC-7.5.R02, SGC-7.5.R03 y SGC-7.5.R04)
   const renderOfficialPapeletaDocument = (p: Permission) => {
     const startDt = new Date(p.startDate);
     const endDt = new Date(p.endDate);
@@ -400,10 +405,8 @@ export default function PermissionsPage() {
     const diffHours = Math.floor(diffTotalMin / 60);
     const diffMins = diffTotalMin % 60;
 
-    // Limpiar el prefijo automático "[Salud (...)] " si ya viene marcado en los checkboxes
     const cleanReasonText = p.reason.replace(/^\[[^\]]+\]\s*/, '');
 
-    // Cálculo de horas y minutos realizados en Horas Extras (si se ingresó ingreso y salida real)
     const computedActualOvertime =
       p.actualOvertimeSummary ||
       calcHoursAndMinutes(p.actualOvertimeStart, p.actualOvertimeEnd);
@@ -416,7 +419,6 @@ export default function PermissionsPage() {
       ) ||
       `${diffHours} hora(s) con ${diffMins} minuto(s)`;
 
-    // Configuración exacta por tipo de formato (SGC-7.5.R02 / R03 / R04)
     const docMeta =
       p.type === 'OVERTIME_AUTH'
         ? {
@@ -453,7 +455,6 @@ export default function PermissionsPage() {
         id="printable-papeleta"
         className="bg-white text-black px-8 py-7 sm:px-12 sm:py-9 shadow-xl text-[12.5px] leading-relaxed font-sans select-text"
       >
-        {/* TABLA DE ENCABEZADO SISTEMA DE GESTIÓN DE CALIDAD CON LOGO OFICIAL */}
         <table className="w-full border-collapse border border-slate-500 text-center text-[10.5px] mb-7">
           <tbody>
             <tr>
@@ -469,20 +470,17 @@ export default function PermissionsPage() {
                   />
                 </div>
               </td>
-
               <td
                 colSpan={3}
                 className="border border-slate-500 py-1.5 px-2 font-bold text-slate-700 text-[12px]"
               >
                 {docMeta.headerTitle}
               </td>
-
               <td className="border border-slate-500 w-[21%] py-1 px-2 text-slate-600">
                 <div className="text-[9.5px]">Código</div>
                 <div className="font-bold text-[10px]">{docMeta.code}</div>
               </td>
             </tr>
-
             <tr>
               <td
                 colSpan={3}
@@ -494,7 +492,6 @@ export default function PermissionsPage() {
                 USO INTERNO
               </td>
             </tr>
-
             <tr className="text-[9.5px] text-slate-600">
               <td className="border border-slate-500 py-1 px-1.5">
                 <div>Fecha de Vigencia</div>
@@ -516,12 +513,10 @@ export default function PermissionsPage() {
           </tbody>
         </table>
 
-        {/* TÍTULO PRINCIPAL CENTRADO */}
         <h2 className="text-center font-bold text-[16px] text-black mb-6">
           {docMeta.docTitle}
         </h2>
 
-        {/* FECHA */}
         <div className="mb-5 font-bold text-black">
           Fecha:{' '}
           <span className="inline-block border-b border-black min-w-[36px] text-center font-normal">
@@ -537,7 +532,6 @@ export default function PermissionsPage() {
           </span>
         </div>
 
-        {/* DATOS DEL TRABAJADOR / COLABORADOR */}
         {p.type === 'OVERTIME_AUTH' ? (
           <div className="mb-5 space-y-1.5">
             <p className="font-bold uppercase text-black">DATOS DEL TRABAJADOR:</p>
@@ -586,10 +580,8 @@ export default function PermissionsPage() {
           </div>
         )}
 
-        {/* CUERPO ESPECÍFICO SEGÚN CADA UNO DE LOS 3 FORMATOS */}
         {p.type === 'OVERTIME_AUTH' ? (
           <>
-            {/* FORMATO 3: HORAS EXTRAS (SGC-7.5.R04) */}
             <div className="mb-5 space-y-1">
               <p className="font-bold uppercase text-black">
                 PROGRAMACIÓN DEL SOBRETIEMPO:
@@ -687,7 +679,6 @@ export default function PermissionsPage() {
           </>
         ) : (
           <>
-            {/* FORMATO 1 (POR DÍAS - SGC-7.5.R03) O FORMATO 2 (POR HORAS - SGC-7.5.R02) */}
             <div className="mb-5 space-y-1">
               <p className="font-bold uppercase text-black">DETALLE DEL PERMISO</p>
               {p.type === 'PERSONAL_PERMIT_DAYS' ? (
@@ -764,7 +755,6 @@ export default function PermissionsPage() {
               )}
             </div>
 
-            {/* MOTIVO DEL PERMISO */}
             <div className="mb-5 space-y-1">
               <p className="font-bold uppercase text-black">MOTIVO DEL PERMISO</p>
               <div className="space-y-1 pl-1">
@@ -790,7 +780,6 @@ export default function PermissionsPage() {
               </div>
             </div>
 
-            {/* TIPO DE PERMISO (A MARCAR POR RR.HH./JEFE) */}
             <div className="mb-6 space-y-1">
               <p className="font-bold uppercase text-black">
                 TIPO DE PERMISO (A marcar por RR.HH./Jefe)
@@ -817,7 +806,6 @@ export default function PermissionsPage() {
           </>
         )}
 
-        {/* SI FUE RECHAZADA, MOSTRAR MOTIVO */}
         {p.status === 'REJECTED' && (
           <div className="mb-5 border-l-4 border-rose-600 bg-rose-50 px-3 py-2 text-rose-900">
             <p className="font-bold uppercase text-[11px]">Solicitud Rechazada</p>
@@ -827,7 +815,6 @@ export default function PermissionsPage() {
           </div>
         )}
 
-        {/* DISPOSICIÓN DE FIRMAS IGUAL A PLANTILLA WORD */}
         <div className="pt-4 space-y-8 text-center font-bold text-black text-[12px]">
           <div className="flex flex-col items-center">
             <div className="h-14 flex items-end justify-center mb-1">
@@ -884,7 +871,6 @@ export default function PermissionsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Encabezado */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
@@ -904,7 +890,6 @@ export default function PermissionsPage() {
         </button>
       </div>
 
-      {/* Pestañas de Filtro por Estado */}
       <div className="flex flex-wrap items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800 w-fit">
         <button
           type="button"
@@ -952,7 +937,6 @@ export default function PermissionsPage() {
         </button>
       </div>
 
-      {/* Lista de Solicitudes */}
       {loading ? (
         <p className="text-xs text-slate-500 text-center py-8">
           Cargando registros de papeletas y permisos...
@@ -965,9 +949,7 @@ export default function PermissionsPage() {
         <div className="grid grid-cols-1 gap-4">
           {filteredPermissions.map((p) => {
             const isBusy = processingId === p.id;
-            const isUnpaid =
-              p.permitPayType === 'WITHOUT_PAY' ||
-              p.reason?.toUpperCase().includes('SIN GOCE');
+            const isUnpaid = p.permitPayType === 'WITHOUT_PAY';
 
             return (
               <div
@@ -1025,7 +1007,6 @@ export default function PermissionsPage() {
                   )}
                 </div>
 
-                {/* Acciones de RRHH / Jefatura */}
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     onClick={() => setPreviewPermission(p)}
@@ -1127,7 +1108,6 @@ export default function PermissionsPage() {
         </div>
       )}
 
-      {/* Modal Vista Previa del Formato Oficial Llenado */}
       {previewPermission && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4 z-50 overflow-y-auto print:bg-white print:p-0 print:static">
           <style>{`
@@ -1201,7 +1181,6 @@ export default function PermissionsPage() {
         </div>
       )}
 
-      {/* Modal Visor de Firma Táctil */}
       {selectedSignature && (() => {
         const imgSrc = resolveSignatureImageSrc(selectedSignature);
         return (
@@ -1249,7 +1228,6 @@ export default function PermissionsPage() {
         );
       })()}
 
-      {/* Modal de Aprobación / Edición de Control RR.HH. */}
       {approveTarget && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 z-50">
           <div className="w-full max-w-lg rounded-2xl bg-slate-950 p-6 shadow-2xl border border-slate-800 text-slate-200 space-y-4">
@@ -1393,7 +1371,6 @@ export default function PermissionsPage() {
         </div>
       )}
 
-      {/* Modal de Rechazo con Motivo Obligatorio */}
       {rejectTarget && (
         <div className="fixed inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 z-50">
           <div className="w-full max-w-md rounded-2xl bg-slate-950 p-6 shadow-2xl border border-rose-900/60 text-slate-200 space-y-4">
@@ -1464,7 +1441,7 @@ export default function PermissionsPage() {
                 Registrar Solicitud de Papeleta
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Seleccione el formato oficial (Horas Extras, Permiso por Días o Permiso por Horas).
+                Seleccione el formato oficial (Horas Extras, Permiso por Días, Permiso por Horas o Beneficios).
               </p>
             </div>
 
@@ -1502,7 +1479,10 @@ export default function PermissionsPage() {
                     <option value="PERSONAL_PERMIT_DAYS">Permiso Personal (Por Días)</option>
                     <option value="OVERTIME_AUTH">Autorización de Horas Extras</option>
                     <option value="MEDICAL_LEAVE">Descanso Médico (ESSALUD)</option>
+                    <option value="MATERNITY_PATERNITY">Licencia Maternidad / Paternidad</option>
                     <option value="VACATION_LEAVE">Saldo de Vacaciones</option>
+                    <option value="COMMISSION">Comisión de Servicio Externo</option>
+                    <option value="BIRTHDAY_LEAVE">Día Libre por Cumpleaños (Solo RRHH)</option>
                   </select>
                 </div>
                 <div>
@@ -1519,32 +1499,74 @@ export default function PermissionsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-300 block mb-1">
-                    Fecha / Hora Inicio
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    className={inputClass}
-                    value={formData.startDate}
-                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-300 block mb-1">
-                    Fecha / Hora Fin
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required
-                    className={inputClass}
-                    value={formData.endDate}
-                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
-                  />
-                </div>
-              </div>
+              {(() => {
+                const isDateOnly = [
+                  'PERSONAL_PERMIT_DAYS',
+                  'VACATION_LEAVE',
+                  'MEDICAL_LEAVE',
+                  'MATERNITY_PATERNITY',
+                  'BIRTHDAY_LEAVE',
+                ].includes(formData.type);
+
+                const openPicker = (e: React.MouseEvent<HTMLInputElement>) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // Algunos navegadores ya abren el selector nativo automáticamente
+                  }
+                };
+
+                return (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                        {isDateOnly ? 'Fecha Inicio' : 'Fecha / Hora Inicio'}
+                      </label>
+                      <input
+                        type={isDateOnly ? 'date' : 'datetime-local'}
+                        required
+                        className={inputClass}
+                        value={
+                          isDateOnly && formData.startDate.includes('T')
+                            ? formData.startDate.split('T')[0]
+                            : formData.startDate
+                        }
+                        onClick={openPicker}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData({
+                            ...formData,
+                            startDate: isDateOnly && val ? `${val}T00:00` : val,
+                          });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                        {isDateOnly ? 'Fecha Fin' : 'Fecha / Hora Fin'}
+                      </label>
+                      <input
+                        type={isDateOnly ? 'date' : 'datetime-local'}
+                        required
+                        className={inputClass}
+                        value={
+                          isDateOnly && formData.endDate.includes('T')
+                            ? formData.endDate.split('T')[0]
+                            : formData.endDate
+                        }
+                        onClick={openPicker}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData({
+                            ...formData,
+                            endDate: isDateOnly && val ? `${val}T23:59` : val,
+                          });
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="text-[11px] font-bold text-slate-300 block mb-1">

@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma';
 import { generatePermissionPdfBase64 } from '../../../../../lib/pdf-generator';
 import { CamercloudService } from '@/lib/camercloud';
 import { assertPeriodIsOpen } from '@/lib/payroll-period';
-import { AttendanceStatus, AttendanceType } from '@prisma/client';
+import { PERMISSION_RULES, PermitPayType } from '@/lib/permission-rules';
+import { AttendanceStatus, AttendanceType, PermissionType } from '@prisma/client';
 
 function getDatesInRange(start: Date, end: Date, workStartHour = 9, workStartMin = 0): Date[] {
   const dates: Date[] = [];
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// 2. CREAR SOLICITUD DE PAPELETA DESDE WEB O MÓVIL
+// 2. CREAR SOLICITUD DE PAPELETA DESDE WEB (RR.HH.) O MÓVIL
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -106,6 +107,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404 });
     }
 
+    const requestedType = (type || 'PERSONAL_PERMIT_HOURS') as PermissionType;
+    const rule = PERMISSION_RULES[requestedType];
+    if (!rule) {
+      return NextResponse.json(
+        { error: `Tipo de papeleta no válido: ${requestedType}` },
+        { status: 400 }
+      );
+    }
+
     const parsedStart = new Date(startDate);
     const parsedEnd = new Date(endDate);
 
@@ -115,11 +125,12 @@ export async function POST(req: NextRequest) {
     const newPermission = await prisma.permissionRequest.create({
       data: {
         userId: user.id,
-        type: type || 'PERSONAL_PERMIT_HOURS',
+        type: requestedType,
         area: area?.trim() || user.jobTitle || null,
         reason: reason.trim(),
         permitReasonCategory: permitReasonCategory || null,
         overtimeCompensation: overtimeCompensation || null,
+        permitPayType: rule.defaultPayType,
         metadata: metadata || undefined,
         startDate: parsedStart,
         endDate: parsedEnd,
@@ -199,10 +210,25 @@ export async function PUT(req: NextRequest) {
     await assertPeriodIsOpen(permission.startDate, permission.user.companyId);
     await assertPeriodIsOpen(permission.endDate, permission.user.companyId);
 
-    const resolvedPayType =
-      permitPayType || (isPaidPermit ? 'WITH_PAY' : 'WITHOUT_PAY');
-    const isEffectivelyPaid =
-      resolvedPayType === 'WITH_PAY' || resolvedPayType === 'SUBJECT_TO_RECOVERY';
+    const rule = PERMISSION_RULES[permission.type];
+    const resolvedPayType: PermitPayType | null =
+      permission.type === 'OVERTIME_AUTH'
+        ? null
+        : rule?.defaultPayType ??
+          (permitPayType as PermitPayType | undefined) ??
+          (isPaidPermit ? 'WITH_PAY' : 'WITHOUT_PAY');
+
+    if (
+      status === 'APPROVED' &&
+      permission.type !== 'OVERTIME_AUTH' &&
+      rule?.requiresPayTypeSelection &&
+      !resolvedPayType
+    ) {
+      return NextResponse.json(
+        { error: 'Debes seleccionar si el permiso es Con Goce, Sin Goce o Sujeto a Recuperación.' },
+        { status: 400 }
+      );
+    }
 
     let signedPdfBase64Result: string | null = null;
     let signatureCodeResult: string | null = null;
@@ -211,6 +237,10 @@ export async function PUT(req: NextRequest) {
       const adminUser = adminId
         ? await prisma.user.findUnique({ where: { id: adminId } })
         : null;
+
+      // Respaldo: si la papeleta no tenía firma previa, usa la firma actual del perfil del usuario
+      const resolvedEmployeeSignature =
+        permission.employeeSignature || permission.user.signatureBase64 || null;
 
       const pdfBase64 = await generatePermissionPdfBase64({
         id: permission.id,
@@ -221,7 +251,7 @@ export async function PUT(req: NextRequest) {
         reason: permission.reason,
         permitReasonCategory: permission.permitReasonCategory,
         overtimeCompensation: permission.overtimeCompensation,
-        permitPayType: permission.type !== 'OVERTIME_AUTH' ? resolvedPayType : null,
+        permitPayType: resolvedPayType,
         recoveryDates: recoveryDates || null,
         actualOvertimeStart: actualOvertimeStart || null,
         actualOvertimeEnd: actualOvertimeEnd || null,
@@ -231,7 +261,7 @@ export async function PUT(req: NextRequest) {
         endDate: permission.endDate.toISOString(),
         createdAt: permission.createdAt.toISOString(),
         approvedBy: approvedBy || adminId || 'RRHH / Jefe Directo',
-        employeeSignatureBase64: permission.employeeSignature,
+        employeeSignatureBase64: resolvedEmployeeSignature,
         directBossSignatureBase64:
           permission.user.company?.directBossSignature ||
           adminUser?.signatureBase64 ||
@@ -261,13 +291,17 @@ export async function PUT(req: NextRequest) {
         data: {
           status,
           approvedBy: approvedBy || adminId || 'RRHH / Jefe Directo',
-          permitPayType:
-            permission.type !== 'OVERTIME_AUTH' ? resolvedPayType : null,
-          recoveryDates: recoveryDates || null,
+          permitPayType: resolvedPayType,
+          recoveryDates:
+            resolvedPayType === 'SUBJECT_TO_RECOVERY' ? recoveryDates || null : null,
           rejectionReason: status === 'REJECTED' ? rejectionReason.trim() : null,
           actualOvertimeStart: actualOvertimeStart || null,
           actualOvertimeEnd: actualOvertimeEnd || null,
           actualOvertimeSummary: actualOvertimeSummary || null,
+          ...(!permission.employeeSignature &&
+            permission.user.signatureBase64 && {
+              employeeSignature: permission.user.signatureBase64,
+            }),
           ...(signedPdfBase64Result && { signedPdfBase64: signedPdfBase64Result }),
           ...(signatureCodeResult && { signatureCode: signatureCodeResult }),
         },
@@ -284,7 +318,12 @@ export async function PUT(req: NextRequest) {
           isNaN(wH) ? 9 : wH,
           isNaN(wM) ? 0 : wM
         );
-        const goceTag = isEffectivelyPaid ? 'CON GOCE / RECUP.' : 'SIN GOCE';
+        const goceTag =
+          resolvedPayType === 'WITHOUT_PAY'
+            ? 'SIN GOCE'
+            : resolvedPayType === 'SUBJECT_TO_RECOVERY'
+            ? 'SUJETO A RECUPERACIÓN'
+            : 'CON GOCE';
         const obsNote = `Papeleta Aprobada [${permission.type} - ${goceTag}]: ${permission.reason}`;
 
         for (const dayDate of affectedDates) {
@@ -333,7 +372,7 @@ export async function PUT(req: NextRequest) {
           newValue: signatureCodeResult || status,
           reason:
             status === 'APPROVED'
-              ? `Papeleta [${permission.type}] APROBADA y firmada digitalmente.`
+              ? `Papeleta [${permission.type}] APROBADA (${resolvedPayType ?? 'N/A'}) y firmada digitalmente.`
               : `Papeleta [${permission.type}] RECHAZADA. Motivo: ${rejectionReason}`,
           ipAddress,
         },

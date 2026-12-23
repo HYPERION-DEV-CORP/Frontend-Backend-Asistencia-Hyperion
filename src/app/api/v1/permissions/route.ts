@@ -1,7 +1,9 @@
 ﻿// src/app/api/v1/permissions/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { PermissionType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { assertPeriodIsOpen } from '@/lib/payroll-period';
+import { PERMISSION_RULES } from '@/lib/permission-rules';
 
 // 1. OBTENER SOLICITUDES DE PAPELETAS DEL TRABAJADOR (APP MÓVIL)
 export async function GET(req: NextRequest) {
@@ -76,6 +78,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404 });
     }
 
+    const requestedType = (type || 'PERSONAL_PERMIT_HOURS') as PermissionType;
+    const rule = PERMISSION_RULES[requestedType];
+
+    if (!rule || !rule.allowedCreators.includes(user.role)) {
+      return NextResponse.json(
+        { error: 'No tienes permisos para solicitar este tipo de papeleta.' },
+        { status: 403 }
+      );
+    }
+
     const parsedStart = new Date(startDate);
     const parsedEnd = new Date(endDate);
 
@@ -92,11 +104,12 @@ export async function POST(req: NextRequest) {
     const newPermission = await prisma.permissionRequest.create({
       data: {
         userId: user.id,
-        type: type || 'PERSONAL_PERMIT_HOURS',
+        type: requestedType,
         area: area?.trim() || user.jobTitle || null,
         reason: reason.trim(),
         permitReasonCategory: permitReasonCategory || null,
         overtimeCompensation: overtimeCompensation || null,
+        permitPayType: rule.defaultPayType,
         metadata: metadata || undefined,
         startDate: parsedStart,
         endDate: parsedEnd,

@@ -45,6 +45,7 @@ enum PermissionType {
   MATERNITY_PATERNITY   // Licencia Maternidad/Paternidad
   VACATION_LEAVE        // Saldo de Vacaciones
   COMMISSION            // Comisión de Servicio Externo
+  BIRTHDAY_LEAVE        // Día libre por cumpleaños (Solo RRHH - WITH_PAY)
 }
 
 enum PeriodStatus {

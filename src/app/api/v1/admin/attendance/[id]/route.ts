@@ -108,12 +108,18 @@ export async function PUT(
       where: {
         userId: record.userId,
         status: "APPROVED",
-        reason: { contains: "SIN GOCE", mode: "insensitive" },
+        OR: [
+          { permitPayType: "WITHOUT_PAY" },
+          // Respaldo solo para papeletas antiguas que no tengan permitPayType
+          {
+            permitPayType: null,
+            reason: { contains: "SIN GOCE", mode: "insensitive" },
+          },
+        ],
         startDate: { lt: shiftEndUtc },
         endDate: { gt: shiftStartUtc },
       },
     });
-
     if (activeUnpaidPermit) {
       return NextResponse.json(
         {
@@ -185,10 +191,10 @@ export async function PUT(
     const { totalLunchMinutes, excessMinutes } = markAsHoliday
       ? { totalLunchMinutes: 0, excessMinutes: 0 }
       : calculateLunchExcessMinutes(
-          updatedLunchStart,
-          updatedLunchEnd,
-          configuredLunchMinutes,
-        );
+        updatedLunchStart,
+        updatedLunchEnd,
+        configuredLunchMinutes,
+      );
 
     if (!markAsHoliday && excessMinutes > 0) {
       lateMinutes += excessMinutes;
@@ -212,7 +218,7 @@ export async function PUT(
         new Date(
           `${dateStr}T${String(workHour).padStart(2, "0")}:${String(workMin).padStart(2, "0")}:00.000`,
         ).getTime() +
-          totalShiftHours * 60 * 60 * 1000,
+        totalShiftHours * 60 * 60 * 1000,
       );
 
       if (updatedCheckOut > officialCheckOut) {
@@ -368,7 +374,7 @@ export async function PUT(
       {
         status:
           error.message?.includes("cerrado") ||
-          error.message?.includes("bloqueado")
+            error.message?.includes("bloqueado")
             ? 409
             : 500,
       },

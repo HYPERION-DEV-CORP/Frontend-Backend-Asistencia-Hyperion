@@ -13,6 +13,7 @@ import {
   Printer,
   X,
   FileSignature,
+  Trash2,
 } from 'lucide-react';
 
 interface PayrollItem {
@@ -83,6 +84,16 @@ interface AttendanceSheetData {
   }[];
 }
 
+const formatDateUTC = (isoDate: string) => {
+  if (!isoDate) return '';
+  return new Date(isoDate).toLocaleDateString('es-PE', {
+    timeZone: 'UTC',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+};
+
 export default function PayrollPage() {
   const [payroll, setPayroll] = useState<PayrollItem[]>([]);
   const [cutoffRange, setCutoffRange] = useState<{ start: string; end: string } | null>(null);
@@ -123,21 +134,26 @@ export default function PayrollPage() {
     }
   };
 
-  const fetchPeriods = async () => {
+  const fetchPeriods = async (preferredId?: string) => {
     try {
       const res = await fetch('/api/v1/hr/payroll/periods');
       const text = await res.text();
       if (!res.ok || !text) {
+        setPeriods([]);
+        setSelectedPeriodId('');
         fetchPayroll();
         return;
       }
       const data = JSON.parse(text);
       if (data.success && Array.isArray(data.periods) && data.periods.length > 0) {
         setPeriods(data.periods);
-        const targetId = selectedPeriodId || data.periods[0].id;
+        const exists = data.periods.some((p: Period) => p.id === (preferredId ?? selectedPeriodId));
+        const targetId = exists ? (preferredId ?? selectedPeriodId) : data.periods[0].id;
         setSelectedPeriodId(targetId);
         fetchPayroll(targetId);
       } else {
+        setPeriods([]);
+        setSelectedPeriodId('');
         fetchPayroll();
       }
     } catch (err) {
@@ -169,7 +185,7 @@ export default function PayrollPage() {
       if (res.ok) {
         setShowModalPeriod(false);
         setNewPeriod({ name: '', startDate: '', endDate: '' });
-        fetchPeriods();
+        fetchPeriods(data.period?.id);
       } else {
         alert(data.error || 'Error al crear el periodo');
       }
@@ -201,7 +217,7 @@ export default function PayrollPage() {
         body: JSON.stringify({ id: period.id, status: nextStatus, closedById: adminId }),
       });
       if (res.ok) {
-        fetchPeriods();
+        fetchPeriods(period.id);
       } else {
         const text = await res.text();
         const data = text ? JSON.parse(text) : {};
@@ -209,6 +225,38 @@ export default function PayrollPage() {
       }
     } catch {
       alert('Error al actualizar el estado del periodo');
+    }
+  };
+
+  const handleDeletePeriod = async (period: Period) => {
+    if (period.status === 'CLOSED') {
+      alert('No se puede eliminar un periodo CERRADO por auditoría SUNAFIL.');
+      return;
+    }
+
+    if (
+      !confirm(
+        `¿Seguro que deseas eliminar el periodo "${period.name}"?\nEsta acción no afectará las marcaciones de asistencia registradas.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/v1/hr/payroll/periods/${period.id}`, {
+        method: 'DELETE',
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
+
+      if (res.ok) {
+        alert(data.message || `Periodo "${period.name}" eliminado correctamente.`);
+        fetchPeriods('');
+      } else {
+        alert(data.error || 'No se pudo eliminar el periodo.');
+      }
+    } catch {
+      alert('Error de conexión al eliminar el periodo.');
     }
   };
 
@@ -244,45 +292,45 @@ export default function PayrollPage() {
   };
 
   const handleEmitPaystubs = async () => {
-  if (payroll.length === 0) return;
-  const periodLabel = activePeriod ? activePeriod.name : 'Periodo Actual';
-  if (
-    !confirm(
-      `¿Emitir y firmar digitalmente las boletas de pago de ${payroll.length} trabajadores para "${periodLabel}"?`
-    )
-  ) {
-    return;
-  }
-
-  setEmittingPaystubs(true);
-  try {
-    const storedUser = localStorage.getItem('user');
-    const adminId = storedUser ? JSON.parse(storedUser).id : null;
-
-    const res = await fetch('/api/v1/hr/paystubs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        period: periodLabel,
-        cutoffRange,
-        payroll,
-        adminId,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      alert(
-        `Se emitieron y firmaron digitalmente ${data.emittedCount} boletas. Ya puedes revisarlas en "Firma Digital de Boletas".`
-      );
-    } else {
-      alert(data.error || 'No se pudieron emitir las boletas');
+    if (payroll.length === 0) return;
+    const periodLabel = activePeriod ? activePeriod.name : 'Periodo Actual';
+    if (
+      !confirm(
+        `¿Emitir y firmar digitalmente las boletas de pago de ${payroll.length} trabajadores para "${periodLabel}"?`
+      )
+    ) {
+      return;
     }
-  } catch {
-    alert('Error de conexión al emitir las boletas');
-  } finally {
-    setEmittingPaystubs(false);
-  }
-};
+
+    setEmittingPaystubs(true);
+    try {
+      const storedUser = localStorage.getItem('user');
+      const adminId = storedUser ? JSON.parse(storedUser).id : null;
+
+      const res = await fetch('/api/v1/hr/paystubs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          period: periodLabel,
+          cutoffRange,
+          payroll,
+          adminId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        alert(
+          `Se emitieron y firmaron digitalmente ${data.emittedCount} boletas. Ya puedes revisarlas en "Firma Digital de Boletas".`
+        );
+      } else {
+        alert(data.error || 'No se pudieron emitir las boletas');
+      }
+    } catch {
+      alert('Error de conexión al emitir las boletas');
+    } finally {
+      setEmittingPaystubs(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -313,13 +361,13 @@ export default function PayrollPage() {
             Exportar Excel PLAME (.xlsx)
           </button>
           <button
-              onClick={handleEmitPaystubs}
-              disabled={emittingPaystubs || payroll.length === 0}
-              className="flex items-center gap-2 bg-[#005F87] hover:bg-[#004b6b] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-md border border-[#00BFA5]/40 transition"
-            >
-              <FileSignature className="w-4 h-4 text-[#00BFA5]" />
-              {emittingPaystubs ? 'Firmando Boletas...' : 'Emitir y Firmar Boletas'}
-            </button>
+            onClick={handleEmitPaystubs}
+            disabled={emittingPaystubs || payroll.length === 0}
+            className="flex items-center gap-2 bg-[#005F87] hover:bg-[#004b6b] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-md border border-[#00BFA5]/40 transition"
+          >
+            <FileSignature className="w-4 h-4 text-[#00BFA5]" />
+            {emittingPaystubs ? 'Firmando Boletas...' : 'Emitir y Firmar Boletas'}
+          </button>
         </div>
       </div>
 
@@ -338,15 +386,14 @@ export default function PayrollPage() {
             >
               {periods.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({new Date(p.startDate).toLocaleDateString()} -{' '}
-                  {new Date(p.endDate).toLocaleDateString()})
+                  {p.name} ({formatDateUTC(p.startDate)} - {formatDateUTC(p.endDate)})
                 </option>
               ))}
             </select>
           </div>
 
           {activePeriod && (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
                   activePeriod.status === 'CLOSED'
@@ -375,6 +422,18 @@ export default function PayrollPage() {
               >
                 {activePeriod.status === 'CLOSED' ? 'Reabrir Periodo' : 'Cerrar Periodo de Asistencia'}
               </button>
+
+              {activePeriod.status !== 'CLOSED' && (
+                <button
+                  type="button"
+                  onClick={() => handleDeletePeriod(activePeriod)}
+                  title="Eliminar este periodo si fue creado por error"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-[11px] bg-slate-900 hover:bg-rose-950/80 text-rose-400 border border-rose-800/40 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Eliminar
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -573,7 +632,6 @@ export default function PayrollPage() {
       {sheetModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white text-slate-900 rounded-xl max-w-4xl w-full p-6 shadow-2xl my-8 print:shadow-none print:my-0">
-            {/* Barra de acciones (no se imprime) */}
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4 print:hidden">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                 Vista Previa — Registro Individual D.S. N° 004-2006-TR
@@ -628,7 +686,6 @@ export default function PayrollPage() {
                   </div>
                 </div>
 
-                {/* Tabla diaria */}
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse border border-slate-400 text-center text-[10px]">
                     <thead>
@@ -695,23 +752,21 @@ export default function PayrollPage() {
                   </table>
                 </div>
 
-                {/* Notas Legales al pie */}
                 <div className="space-y-1 text-[9.5px] text-slate-600 pt-2">
                   <p>
-                    * El tiempo asignado para el refrigerio es de sesenta (60) minutos diarios, el cual no forma parte de la jornada laboral ordinaria.
+                    - El tiempo asignado para el refrigerio es de sesenta (60) minutos diarios, el cual no forma parte de la jornada laboral ordinaria.
                   </p>
                   <p>
-                    * Como se establece en nuestro RIT, el refrigerio debe tomarse obligatoriamente entre la 1:00 p.m. y la 1:30 p.m. como hora máxima de inicio.
+                    - Como se establece en nuestro RIT, el refrigerio debe tomarse obligatoriamente entre la 1:00 p.m. y la 1:30 p.m. como hora máxima de inicio.
                   </p>
                   <p className="font-bold text-slate-800 pt-1">
-                    * NOTA INFORMATIVA: CORTE DE ASISTENCIA
+                    - NOTA INFORMATIVA: CORTE DE ASISTENCIA
                   </p>
                   <p>
                     De conformidad con las políticas de cierre de la empresa, el registro y cómputo de la asistencia mensual comprende día 28 del mes pasado hasta el día 27 del mes actual. Por lo tanto, el cálculo de las horas extras y tardanzas en minutos se emitirán considerando este periodo de corte. Las incidencias o sobretiempos realizados entre los días 28 y 30/31 del presente mes no se condonan; serán contabilizados, pagados o descontados de manera obligatoria en la planilla del mes inmediato siguiente.
                   </p>
                 </div>
 
-                {/* Firmas finales */}
                 <div className="grid grid-cols-2 gap-12 pt-8 text-center text-[10px] font-bold text-slate-700">
                   <div>
                     <div className="h-14 flex items-end justify-center pb-1">
