@@ -218,8 +218,7 @@ export async function processBiometricPunches(
           status = 'LATE';
           lateMinutes = Math.max(
             0,
-            Math.floor((p.punchTime.getTime() - expectedTime.getTime()) / 60_000) -
-              user.toleranceMinutes
+            Math.floor((p.punchTime.getTime() - expectedTime.getTime()) / 60_000)
           );
         }
 

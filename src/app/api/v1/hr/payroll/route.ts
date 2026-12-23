@@ -39,10 +39,15 @@ export async function GET(request: Request) {
     }
 
     // 2. Ventana de Corte (Día 28 del mes anterior al 27 del mes actual) -> Tardanzas y Horas Extras
-    const refYear = monthStart.getUTCFullYear();
-    const refMonth = monthStart.getUTCMonth(); // 0-11
-    const cutoffStart = new Date(Date.UTC(refYear, refMonth - 1, 28, 0, 0, 0));
-    const cutoffEnd = new Date(Date.UTC(refYear, refMonth, 27, 23, 59, 59, 999));
+    let cutoffStart = new Date(monthStart);
+    let cutoffEnd = new Date(monthEnd);
+
+    if (!periodId) {
+      const refYear = monthStart.getUTCFullYear();
+      const refMonth = monthStart.getUTCMonth();
+      cutoffStart = new Date(Date.UTC(refYear, refMonth - 1, 27, 0, 0, 0));
+      cutoffEnd = new Date(Date.UTC(refYear, refMonth, 27, 23, 59, 59, 999));
+    }
 
     // Rango amplio para traer asistencias de ambas ventanas en una sola consulta
     const queryStart = cutoffStart < monthStart ? cutoffStart : monthStart;

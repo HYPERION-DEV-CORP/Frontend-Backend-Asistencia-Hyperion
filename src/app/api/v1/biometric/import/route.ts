@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
           finalLunchEnd = defaultLunchEnd;
         }
 
-        // Recalcular tardanza y horas extras
+        // Recalcular tardanza (si supera tolerancia, cuenta completo desde hora de ingreso)
         let lateMinutes = 0;
         let status: 'PRESENT' | 'LATE' = 'PRESENT';
         const [wH, wM] = (user.workStartTime || '09:00').split(':').map(Number);
@@ -231,10 +231,11 @@ export async function POST(req: NextRequest) {
           if (finalCheckIn > graceLimit) {
             status = 'LATE';
             const totalDiff = Math.floor((finalCheckIn.getTime() - expectedStart.getTime()) / 60000);
-            lateMinutes = Math.max(0, totalDiff - (user.toleranceMinutes || 10));
+            lateMinutes = Math.max(0, totalDiff);
           }
         }
 
+        // Horas extras independientes (nunca se restan con la tardanza)
         let totalOvertimeMinutes = 0;
         let overtime25Minutes = 0;
         let overtime35Minutes = 0;
@@ -251,7 +252,7 @@ export async function POST(req: NextRequest) {
 
           if (finalCheckOut > officialOut) {
             const rawOt = Math.floor((finalCheckOut.getTime() - officialOut.getTime()) / 60000);
-            totalOvertimeMinutes = Math.max(0, rawOt - lateMinutes);
+            totalOvertimeMinutes = Math.max(0, rawOt);
             overtime25Minutes = Math.min(totalOvertimeMinutes, 120);
             overtime35Minutes = Math.max(0, totalOvertimeMinutes - 120);
           }
@@ -562,7 +563,7 @@ export async function POST(req: NextRequest) {
         if (finalCheckIn > graceLimit) {
           status = 'LATE';
           const totalDiff = Math.floor((finalCheckIn.getTime() - expectedStart.getTime()) / 60000);
-          lateMinutes = Math.max(0, totalDiff - (user.toleranceMinutes || 10));
+          lateMinutes = Math.max(0, totalDiff);
         }
       }
 
@@ -582,7 +583,7 @@ export async function POST(req: NextRequest) {
 
         if (finalCheckOut > officialOut) {
           const rawOt = Math.floor((finalCheckOut.getTime() - officialOut.getTime()) / 60000);
-          totalOvertimeMinutes = Math.max(0, rawOt - lateMinutes);
+          totalOvertimeMinutes = Math.max(0, rawOt);
           overtime25Minutes = Math.min(totalOvertimeMinutes, 120);
           overtime35Minutes = Math.max(0, totalOvertimeMinutes - 120);
         }

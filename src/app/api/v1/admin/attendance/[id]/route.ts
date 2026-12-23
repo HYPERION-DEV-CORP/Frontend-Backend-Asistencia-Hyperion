@@ -178,8 +178,7 @@ export async function PUT(
       if (updatedCheckIn > graceLimitTime) {
         status = "LATE";
         const diffMs = updatedCheckIn.getTime() - expectedStartTime.getTime();
-        const totalLateMinutes = Math.floor(diffMs / (1000 * 60));
-        lateMinutes = Math.max(0, totalLateMinutes - (user.toleranceMinutes || 10));
+        lateMinutes = Math.max(0, Math.floor(diffMs / (1000 * 60)));
       }
     }
 

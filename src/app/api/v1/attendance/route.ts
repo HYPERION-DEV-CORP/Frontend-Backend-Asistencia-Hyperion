@@ -382,8 +382,7 @@ export async function POST(req: NextRequest) {
       if (serverTimestamp > graceLimitTime) {
         status = 'LATE';
         const diffMs = serverTimestamp.getTime() - expectedTime.getTime();
-        const totalLateMinutes = Math.floor(diffMs / (1000 * 60));
-        lateMinutes = Math.max(0, totalLateMinutes - user.toleranceMinutes);
+        lateMinutes = Math.max(0, Math.floor(diffMs / (1000 * 60)));
       }
 
       record = await prisma.attendanceRecord.create({
